@@ -9,6 +9,7 @@ from app.models import (
     Group,
     Node,
     Note,
+    PendingApproval,
     TimelineEvent,
     Workspace,
 )
@@ -330,10 +331,10 @@ def seed_demo_data(db: Session) -> None:
         role="Literature & code indexer",
         avatar_label="R",
         color_token="warning",
-        status="active",
-        current_task="Summarising 4 sources",
-        score=94,
-        score_history=[84, 86, 85, 90, 92, 94],
+        status="idle",
+        current_task="Idle",
+        score=80,
+        score_history=[74, 76, 77, 78, 79, 80],
     )
     agent_env_fixer = Agent(
         id="agent-env-fixer",
@@ -362,17 +363,29 @@ def seed_demo_data(db: Session) -> None:
     db.add_all([agent_reader, agent_env_fixer, agent_runner])
     db.flush()
 
-    # Pending approval action
+    # Pending approval action + pending_approvals queue entry
     action_pip = AgentAction(
         id="action-pip-sacrebleu",
         workspace_id=ws_transformer.id,
         agent_id=agent_env_fixer.id,
-        action_type="shell_command",
-        command_or_detail="pip install sacrebleu==2.4.0",
+        agent_name=agent_env_fixer.name,
+        action_type="install_package",
+        command_or_detail="Blocked awaiting approval: pip install sacrebleu==2.4.0",
         reason="Why: run #1 failed with ModuleNotFoundError",
         status="pending_approval",
+        simulated=False,
     )
-    db.add(action_pip)
+    approval_pip = PendingApproval(
+        id="approval-pip-sacrebleu",
+        workspace_id=ws_transformer.id,
+        agent_id=agent_env_fixer.id,
+        agent_name=agent_env_fixer.name,
+        action_type="install_package",
+        command="pip install sacrebleu==2.4.0",
+        reason="Why: run #1 failed with ModuleNotFoundError",
+        status="pending",
+    )
+    db.add_all([action_pip, approval_pip])
 
     # Failure memory entries (3 failures recorded, 3 fixes reused)
     fm1 = FailureMemory(

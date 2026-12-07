@@ -77,6 +77,7 @@ interface GraphCanvasProps {
   highlightedGroupId: string | null;
   focusRequest: FocusRequest | null;
   readOnly?: boolean;
+  agentsPaused?: boolean;
   onSelectNode: (nodeId: string | null) => void;
   onDataMutated: () => Promise<void>;
 }
@@ -229,6 +230,7 @@ export function GraphCanvas({
   highlightedGroupId,
   focusRequest,
   readOnly = false,
+  agentsPaused = false,
   onSelectNode,
   onDataMutated,
 }: GraphCanvasProps) {
@@ -239,6 +241,8 @@ export function GraphCanvas({
   const [menuOpen, setMenuOpen] = useState(false);
   const [pendingType, setPendingType] = useState<NodeType | null>(null);
   const [quickTitle, setQuickTitle] = useState("");
+  const [quickSourceInput, setQuickSourceInput] = useState("");
+  const [submittingReader, setSubmittingReader] = useState(false);
   const [handledFocusNonce, setHandledFocusNonce] = useState<number>(0);
   const [fittedWorkspaceId, setFittedWorkspaceId] = useState<string>("");
 
@@ -327,8 +331,8 @@ export function GraphCanvas({
     return () => window.clearTimeout(timer);
   }, [focusRequest, handledFocusNonce, flowNodes, fitView]);
 
-  const suggestedEdge = useMemo(
-    () => edgeRecords.find((e) => e.status === "suggested") ?? null,
+  const suggestedEdges = useMemo(
+    () => edgeRecords.filter((e) => e.status === "suggested"),
     [edgeRecords]
   );
 
@@ -510,22 +514,46 @@ export function GraphCanvas({
     if (readOnly || !pendingType) return;
     const title = quickTitle.trim();
     if (!title) return;
+
+    const posX = 100 + Math.round(Math.random() * 80);
+    const posY = 410 + Math.round(Math.random() * 60);
+
     try {
-      const created = await api.createNode({
-        workspace_id: workspaceId,
-        node_type: pendingType,
-        title,
-        subtitle: pendingType.charAt(0).toUpperCase() + pendingType.slice(1),
-        position_x: 100 + Math.round(Math.random() * 80),
-        position_y: 410 + Math.round(Math.random() * 60),
-      });
-      setQuickTitle("");
-      setPendingType(null);
-      setMenuOpen(false);
-      await onDataMutated();
-      onSelectNode(created.id);
+      if (pendingType === "paper" || pendingType === "question") {
+        setSubmittingReader(true);
+        const res = await api.runReaderIngest({
+          workspace_id: workspaceId,
+          node_type: pendingType,
+          title,
+          source_input: quickSourceInput.trim(),
+          position_x: posX,
+          position_y: posY,
+        });
+        setQuickTitle("");
+        setQuickSourceInput("");
+        setPendingType(null);
+        setMenuOpen(false);
+        await onDataMutated();
+        onSelectNode(res.node.id);
+      } else {
+        const created = await api.createNode({
+          workspace_id: workspaceId,
+          node_type: pendingType,
+          title,
+          subtitle: pendingType.charAt(0).toUpperCase() + pendingType.slice(1),
+          position_x: posX,
+          position_y: posY,
+        });
+        setQuickTitle("");
+        setPendingType(null);
+        setMenuOpen(false);
+        await onDataMutated();
+        onSelectNode(created.id);
+      }
     } catch (err) {
       console.error("Failed to create node:", err);
+    } finally {
+      setSubmittingReader(false);
     }
   };
 
@@ -617,17 +645,27 @@ export function GraphCanvas({
   const handleAcceptSuggested = async (edgeId: string) => {
     if (readOnly) return;
     try {
-      await api.updateEdge(edgeId, { status: "accepted", label: "mirrors" });
+      await api.decideSuggestedEdge(edgeId, { decision: "accept" });
       await onDataMutated();
     } catch (err) {
       console.error("Failed to accept suggested link:", err);
     }
   };
 
+  const handleEditSuggested = async (edgeId: string, label: string) => {
+    if (readOnly) return;
+    try {
+      await api.decideSuggestedEdge(edgeId, { decision: "edit", label });
+      await onDataMutated();
+    } catch (err) {
+      console.error("Failed to edit suggested link:", err);
+    }
+  };
+
   const handleIgnoreSuggested = async (edgeId: string) => {
     if (readOnly) return;
     try {
-      await api.updateEdge(edgeId, { status: "ignored" });
+      await api.decideSuggestedEdge(edgeId, { decision: "ignore" });
       await onDataMutated();
     } catch (err) {
       console.error("Failed to ignore suggested link:", err);
@@ -718,20 +756,31 @@ export function GraphCanvas({
             </button>
 
             {menuOpen && (
-              <div className="absolute right-0 top-10 w-52 rounded-md bg-surface-container border border-outline-variant p-1.5 shadow-2xl flex flex-col gap-0.5">
+              <div className="absolute right-0 top-10 w-64 rounded-md bg-surface-container border border-outline-variant p-1.5 shadow-2xl flex flex-col gap-0.5">
                 {!pendingType ? (
                   <>
                     {ADD_MENU_ITEMS.map((item) => (
                       <button
                         key={item.type}
                         type="button"
-                        onClick={() => setPendingType(item.type)}
-                        className="w-full text-left px-2.5 py-1.5 rounded-sm hover:bg-surface-container-high flex items-center gap-2 text-body-sm text-on-surface transition-colors"
+                        onClick={() => {
+                          setPendingType(item.type);
+                          setQuickTitle("");
+                          setQuickSourceInput("");
+                        }}
+                        className="w-full text-left px-2.5 py-1.5 rounded-sm hover:bg-surface-container-high flex items-center justify-between gap-2 text-body-sm text-on-surface transition-colors"
                       >
-                        <span
-                          className={`w-2 h-2 rounded-sm ${item.dotClass} shrink-0`}
-                        />
-                        <span>{item.label}</span>
+                        <span className="flex items-center gap-2">
+                          <span
+                            className={`w-2 h-2 rounded-sm ${item.dotClass} shrink-0`}
+                          />
+                          <span>{item.label}</span>
+                        </span>
+                        {(item.type === "paper" || item.type === "question") && (
+                          <span className="text-[10px] font-mono text-primary">
+                            Reader
+                          </span>
+                        )}
                       </button>
                     ))}
                     <div className="my-1 border-t border-outline-variant" />
@@ -754,22 +803,52 @@ export function GraphCanvas({
                     <input
                       type="text"
                       autoFocus
+                      disabled={submittingReader}
                       value={quickTitle}
                       onChange={(e) => setQuickTitle(e.target.value)}
-                      placeholder="Enter title..."
-                      className="h-7 px-2 rounded bg-surface-container-low border border-outline-variant text-body-sm text-on-surface placeholder:text-on-surface-variant focus:outline-none focus:border-primary"
+                      placeholder="Title..."
+                      className="h-7 px-2 rounded bg-surface-container-low border border-outline-variant text-body-sm text-on-surface placeholder:text-on-surface-variant focus:outline-none focus:border-primary disabled:opacity-60"
                     />
+                    {(pendingType === "paper" || pendingType === "question") && (
+                      <textarea
+                        rows={3}
+                        disabled={submittingReader}
+                        value={quickSourceInput}
+                        onChange={(e) => setQuickSourceInput(e.target.value)}
+                        placeholder={
+                          pendingType === "paper"
+                            ? "Paste paper URL or abstract..."
+                            : "Paste context or hypothesis..."
+                        }
+                        className="p-2 rounded bg-surface-container-low border border-outline-variant text-body-sm text-on-surface placeholder:text-on-surface-variant focus:outline-none focus:border-primary resize-none disabled:opacity-60"
+                      />
+                    )}
+                    {(pendingType === "paper" || pendingType === "question") && agentsPaused && (
+                      <p className="text-[11px] font-body text-on-warning-container bg-warning-container/60 border border-warning/40 rounded px-2 py-1">
+                        Agents are paused. Resume agents to run Reader.
+                      </p>
+                    )}
                     <div className="flex gap-1">
                       <button
                         type="submit"
-                        className="flex-1 h-7 rounded bg-primary-container text-on-primary-container border border-primary/40 font-label text-label-md"
+                        disabled={
+                          submittingReader ||
+                          ((pendingType === "paper" || pendingType === "question") &&
+                            agentsPaused)
+                        }
+                        className="flex-1 h-7 rounded bg-primary-container text-on-primary-container border border-primary/40 font-label text-label-md disabled:opacity-50"
                       >
-                        Add
+                        {submittingReader
+                          ? "Reader summarizing..."
+                          : pendingType === "paper" || pendingType === "question"
+                            ? "Summarize & add"
+                            : "Add"}
                       </button>
                       <button
                         type="button"
+                        disabled={submittingReader}
                         onClick={() => setPendingType(null)}
-                        className="px-2 h-7 rounded bg-surface-container-low text-on-surface-variant border border-outline-variant font-label text-label-md"
+                        className="px-2 h-7 rounded bg-surface-container-low text-on-surface-variant border border-outline-variant font-label text-label-md disabled:opacity-60"
                       >
                         Back
                       </button>
@@ -782,14 +861,18 @@ export function GraphCanvas({
         </div>
       )}
 
-      {/* Floating Suggested Link Card (Bottom Left of Canvas) */}
-      {suggestedEdge && !readOnly && (
-        <div className="absolute bottom-3 left-3 z-10">
-          <SuggestedLinkCard
-            suggestedEdge={suggestedEdge}
-            onAccept={handleAcceptSuggested}
-            onIgnore={handleIgnoreSuggested}
-          />
+      {/* Floating Suggested Link Cards (Bottom Left of Canvas) */}
+      {suggestedEdges.length > 0 && !readOnly && (
+        <div className="absolute bottom-3 left-3 z-10 flex flex-col gap-2 max-h-[260px] overflow-y-auto pr-1">
+          {suggestedEdges.map((edge) => (
+            <SuggestedLinkCard
+              key={edge.id}
+              suggestedEdge={edge}
+              onAccept={handleAcceptSuggested}
+              onEdit={handleEditSuggested}
+              onIgnore={handleIgnoreSuggested}
+            />
+          ))}
         </div>
       )}
     </div>

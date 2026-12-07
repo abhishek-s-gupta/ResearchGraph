@@ -1,9 +1,13 @@
 import type {
+  ApprovalDecisionResponse,
+  EdgeDecisionResponse,
   EdgeRecord,
   GroupRecord,
   NodeRecord,
   NodeType,
   NoteRecord,
+  PendingApprovalRecord,
+  ReaderIngestResponse,
   SearchResultItem,
   ShareLinkRead,
   Workspace,
@@ -37,6 +41,19 @@ export const api = {
   }) =>
     request<Workspace>("/api/workspaces", {
       method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  updateWorkspace: (
+    workspaceId: string,
+    payload: Partial<{
+      name: string;
+      description: string | null;
+      compute_profile: string;
+      agents_paused: boolean;
+    }>
+  ) =>
+    request<Workspace>(`/api/workspaces/${workspaceId}`, {
+      method: "PATCH",
       body: JSON.stringify(payload),
     }),
   getWorkspaceOverview: (workspaceId: string) =>
@@ -186,4 +203,51 @@ export const api = {
 
   deleteNote: (noteId: string) =>
     request<void>(`/api/notes/${noteId}`, { method: "DELETE" }),
+
+  runReaderIngest: (payload: {
+    workspace_id: string;
+    node_type: "paper" | "question";
+    title: string;
+    source_input: string;
+    group_id?: string | null;
+    position_x?: number;
+    position_y?: number;
+  }) =>
+    request<ReaderIngestResponse>("/api/agents/reader/ingest", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  decideSuggestedEdge: (
+    edgeId: string,
+    payload: { decision: "accept" | "edit" | "ignore"; label?: string }
+  ) =>
+    request<EdgeDecisionResponse>(`/api/edges/${edgeId}/decision`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  requestApproval: (payload: {
+    workspace_id: string;
+    agent_name: string;
+    action_type: "install_package" | "run_code";
+    command: string;
+    reason?: string;
+  }) =>
+    request<PendingApprovalRecord>("/api/approvals/request", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  decideApproval: (
+    approvalId: string,
+    payload: {
+      decision: "approve" | "reject" | "redirect";
+      redirect_instruction?: string;
+    }
+  ) =>
+    request<ApprovalDecisionResponse>(`/api/approvals/${approvalId}/decide`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
 };

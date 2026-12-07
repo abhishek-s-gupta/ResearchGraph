@@ -26,6 +26,7 @@ class Workspace(Base):
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
     compute_profile: Mapped[str] = mapped_column(String(120), default="CPU only: OK")
     share_token: Mapped[str | None] = mapped_column(String(64), nullable=True, unique=True, index=True)
+    agents_paused: Mapped[bool] = mapped_column(Boolean, default=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=_utcnow, onupdate=_utcnow
@@ -47,6 +48,9 @@ class Workspace(Base):
         back_populates="workspace", cascade="all, delete-orphan"
     )
     agent_actions: Mapped[list[AgentAction]] = relationship(
+        back_populates="workspace", cascade="all, delete-orphan"
+    )
+    pending_approvals: Mapped[list[PendingApproval]] = relationship(
         back_populates="workspace", cascade="all, delete-orphan"
     )
     experiments: Mapped[list[Experiment]] = relationship(
@@ -215,12 +219,41 @@ class AgentAction(Base):
     status: Mapped[str] = mapped_column(
         String(32), default="pending_approval"
     )  # pending_approval | approved | rejected | redirected | completed
+    agent_name: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    simulated: Mapped[bool] = mapped_column(Boolean, default=False)
     result_summary: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
     resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     workspace: Mapped[Workspace] = relationship(back_populates="agent_actions")
     agent: Mapped[Agent] = relationship(back_populates="actions")
+
+
+class PendingApproval(Base):
+    __tablename__ = "pending_approvals"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    workspace_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    agent_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("agents.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    agent_name: Mapped[str] = mapped_column(String(120), nullable=False)
+    action_type: Mapped[str] = mapped_column(
+        String(64), nullable=False
+    )  # install_package | run_code
+    command: Mapped[str] = mapped_column(Text, nullable=False)
+    reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    status: Mapped[str] = mapped_column(
+        String(32), default="pending"
+    )  # pending | approved | rejected | redirected
+    redirect_instruction: Mapped[str | None] = mapped_column(Text, nullable=True)
+    execution_output: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    workspace: Mapped[Workspace] = relationship(back_populates="pending_approvals")
 
 
 class Experiment(Base):

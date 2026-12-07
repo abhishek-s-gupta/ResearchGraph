@@ -23,7 +23,10 @@ class ConnectionManager:
 
     async def broadcast(self, workspace_id: str, message: dict) -> None:
         for connection in list(self.active_connections.get(workspace_id, set())):
-            await connection.send_json(message)
+            try:
+                await connection.send_json(message)
+            except Exception:
+                self.disconnect(workspace_id, connection)
 
 
 manager = ConnectionManager()

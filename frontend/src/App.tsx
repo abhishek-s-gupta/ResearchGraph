@@ -10,7 +10,18 @@ import { RightPanel } from "./components/RightPanel";
 import { TopBar } from "./components/TopBar";
 import { TopicView } from "./components/TopicView";
 import { WhatIfComparisonView } from "./components/WhatIfComparisonView";
-import type { SearchResultItem, ViewMode, Workspace, WorkspaceOverview } from "./types";
+import type {
+  AgentActionRecord,
+  AgentRecord,
+  EdgeRecord,
+  GroupRecord,
+  NodeRecord,
+  PendingApprovalRecord,
+  SearchResultItem,
+  ViewMode,
+  Workspace,
+  WorkspaceOverview,
+} from "./types";
 
 const ACTIVE_WS_STORAGE_KEY = "researchgraph.activeWorkspaceId";
 
@@ -116,6 +127,101 @@ export default function App() {
     }
   }, [shareToken, activeWorkspaceId, loadOverview]);
 
+  useEffect(() => {
+    const wsId = overview?.workspace.id;
+    if (!wsId) return;
+
+    const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
+    const socket = new WebSocket(`${protocol}//${window.location.host}/ws/${wsId}`);
+
+    socket.onmessage = (event) => {
+      try {
+        const msg = JSON.parse(event.data as string) as {
+          type?: string;
+          agent?: AgentRecord;
+          action?: AgentActionRecord;
+          node?: NodeRecord;
+          group?: GroupRecord | null;
+          suggested_edges?: EdgeRecord[];
+          edge?: EdgeRecord;
+          approval?: PendingApprovalRecord;
+        };
+
+        setOverview((prev) => {
+          if (!prev) return prev;
+
+          let nextAgents = prev.agents;
+          if (msg.agent) {
+            const ag = msg.agent;
+            nextAgents = prev.agents.some((a) => a.id === ag.id)
+              ? prev.agents.map((a) => (a.id === ag.id ? ag : a))
+              : [...prev.agents, ag];
+          }
+
+          let nextActions = prev.agent_actions;
+          if (msg.action && !prev.agent_actions.some((x) => x.id === msg.action!.id)) {
+            nextActions = [msg.action, ...prev.agent_actions];
+          }
+
+          let nextNodes = prev.nodes;
+          if (msg.node) {
+            const nd = msg.node;
+            nextNodes = prev.nodes.some((n) => n.id === nd.id)
+              ? prev.nodes.map((n) => (n.id === nd.id ? nd : n))
+              : [...prev.nodes, nd];
+          }
+
+          let nextGroups = prev.groups;
+          if (msg.group) {
+            const grp = msg.group;
+            nextGroups = prev.groups.some((g) => g.id === grp.id)
+              ? prev.groups.map((g) => (g.id === grp.id ? grp : g))
+              : [...prev.groups, grp];
+          }
+
+          let nextEdges = prev.edges;
+          if (msg.edge) {
+            const ed = msg.edge;
+            nextEdges = prev.edges.some((e) => e.id === ed.id)
+              ? prev.edges.map((e) => (e.id === ed.id ? ed : e))
+              : [...prev.edges, ed];
+          }
+          if (Array.isArray(msg.suggested_edges) && msg.suggested_edges.length > 0) {
+            const existingIds = new Set(nextEdges.map((e) => e.id));
+            const additions = msg.suggested_edges.filter((e) => !existingIds.has(e.id));
+            if (additions.length > 0) {
+              nextEdges = [...nextEdges, ...additions];
+            }
+          }
+
+          let nextApprovals = prev.pending_approvals;
+          if (msg.approval) {
+            const ap = msg.approval;
+            nextApprovals = prev.pending_approvals.some((p) => p.id === ap.id)
+              ? prev.pending_approvals.map((p) => (p.id === ap.id ? ap : p))
+              : [ap, ...prev.pending_approvals];
+          }
+
+          return {
+            ...prev,
+            agents: nextAgents,
+            agent_actions: nextActions,
+            nodes: nextNodes,
+            groups: nextGroups,
+            edges: nextEdges,
+            pending_approvals: nextApprovals,
+          };
+        });
+      } catch {
+        // ignore non-JSON frames
+      }
+    };
+
+    return () => {
+      socket.close();
+    };
+  }, [overview?.workspace.id]);
+
   const handleViewChange = (view: ViewMode) => {
     setActiveView(view);
     if (!isReadOnly && activeWorkspaceId) {
@@ -190,6 +296,18 @@ export default function App() {
     setActiveTag((prev) => (prev === tag ? null : tag));
   };
 
+  const handleTogglePauseAgents = async () => {
+    if (!overview || isReadOnly) return;
+    const nextPaused = !overview.workspace.agents_paused;
+    const updated = await api.updateWorkspace(overview.workspace.id, {
+      agents_paused: nextPaused,
+    });
+    setOverview((prev) => (prev ? { ...prev, workspace: updated } : prev));
+    setWorkspaces((prev) =>
+      prev.map((w) => (w.id === updated.id ? updated : w))
+    );
+  };
+
   const handleExport = () => {
     if (!overview) return;
     const blob = new Blob([JSON.stringify(overview, null, 2)], {
@@ -215,9 +333,6 @@ export default function App() {
     () => overview?.nodes.find((n) => n.id === selectedNodeId) ?? null,
     [overview, selectedNodeId]
   );
-
-  const pendingAction =
-    overview?.agent_actions.find((a) => a.status === "pending_approval") ?? null;
 
   return (
     <div className="h-screen w-screen flex flex-col bg-background text-on-background overflow-hidden">
@@ -273,6 +388,7 @@ export default function App() {
                   highlightedGroupId={highlightedGroupId}
                   focusRequest={focusRequest}
                   readOnly={isReadOnly}
+                  agentsPaused={overview.workspace.agents_paused}
                   onSelectNode={handleSelectNode}
                   onDataMutated={handleDataMutated}
                 />
@@ -311,17 +427,20 @@ export default function App() {
           )}
         </main>
 
-        {activeView !== "What-If" && (
+        {activeView !== "What-If" && overview && (
           <RightPanel
+            workspaceId={overview.workspace.id}
             mode={rightMode}
             onModeChange={setRightMode}
             selectedNode={selectedNode}
-            notes={overview?.notes ?? []}
-            groups={overview?.groups ?? []}
-            agents={overview?.agents ?? []}
-            pendingAction={pendingAction}
-            timelineEvents={overview?.timeline_events ?? []}
+            notes={overview.notes}
+            groups={overview.groups}
+            agents={overview.agents}
+            pendingApprovals={overview.pending_approvals}
+            agentActions={overview.agent_actions}
+            agentsPaused={overview.workspace.agents_paused}
             readOnly={isReadOnly}
+            onTogglePauseAgents={handleTogglePauseAgents}
             onUpdated={handleDataMutated}
             onFocusInGraph={
               activeView !== "Graph"

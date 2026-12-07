@@ -10,6 +10,7 @@ from app.models import (
     Group,
     Node,
     Note,
+    PendingApproval,
     TimelineEvent,
     Workspace,
 )
@@ -56,6 +57,12 @@ def build_workspace_overview(workspace: Workspace, db: Session) -> WorkspaceOver
         .order_by(AgentAction.created_at.desc())
         .all()
     )
+    pending_approvals = (
+        db.query(PendingApproval)
+        .filter(PendingApproval.workspace_id == workspace_id)
+        .order_by(PendingApproval.created_at.desc())
+        .all()
+    )
     failure_memory = (
         db.query(FailureMemory)
         .filter(FailureMemory.workspace_id == workspace_id)
@@ -77,6 +84,7 @@ def build_workspace_overview(workspace: Workspace, db: Session) -> WorkspaceOver
         notes=notes,
         agents=agents,
         agent_actions=agent_actions,
+        pending_approvals=pending_approvals,
         failure_memory=failure_memory,
         timeline_events=timeline_events,
     )

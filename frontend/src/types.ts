@@ -24,6 +24,7 @@ export interface Workspace {
   description: string | null;
   compute_profile: string;
   share_token: string | null;
+  agents_paused: boolean;
   created_at: string;
   updated_at: string;
 }
@@ -117,13 +118,50 @@ export interface AgentActionRecord {
   id: string;
   workspace_id: string;
   agent_id: string;
+  agent_name?: string | null;
   action_type: string;
   command_or_detail: string;
   reason: string | null;
   status: string;
+  simulated?: boolean;
   result_summary: string | null;
   created_at: string;
   resolved_at: string | null;
+}
+
+export interface PendingApprovalRecord {
+  id: string;
+  workspace_id: string;
+  agent_id: string;
+  agent_name: string;
+  action_type: "install_package" | "run_code" | string;
+  command: string;
+  reason: string | null;
+  status: "pending" | "approved" | "rejected" | "redirected" | string;
+  redirect_instruction: string | null;
+  execution_output: string | null;
+  created_at: string;
+  decided_at: string | null;
+}
+
+export interface ReaderIngestResponse {
+  node: NodeRecord;
+  agent: AgentRecord;
+  action: AgentActionRecord;
+  assigned_group: GroupRecord | null;
+  created_new_group: boolean;
+  suggested_edges: EdgeRecord[];
+}
+
+export interface EdgeDecisionResponse {
+  edge: EdgeRecord;
+  action: AgentActionRecord;
+}
+
+export interface ApprovalDecisionResponse {
+  approval: PendingApprovalRecord;
+  agent: AgentRecord;
+  action: AgentActionRecord;
 }
 
 export interface FailureMemoryRecord {
@@ -161,6 +199,7 @@ export interface WorkspaceOverview {
   notes: NoteRecord[];
   agents: AgentRecord[];
   agent_actions: AgentActionRecord[];
+  pending_approvals: PendingApprovalRecord[];
   failure_memory: FailureMemoryRecord[];
   timeline_events: TimelineEventRecord[];
 }

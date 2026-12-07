@@ -4,7 +4,18 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.database import SessionLocal, init_db
-from app.routers import edges, groups, nodes, notes, overview, search, workspaces, ws
+from app.routers import (
+    agents,
+    approvals,
+    edges,
+    groups,
+    nodes,
+    notes,
+    overview,
+    search,
+    workspaces,
+    ws,
+)
 from app.seed import seed_demo_data
 
 
@@ -40,6 +51,8 @@ app.include_router(nodes.router)
 app.include_router(edges.router)
 app.include_router(notes.router)
 app.include_router(search.router)
+app.include_router(agents.router)
+app.include_router(approvals.router)
 app.include_router(ws.router)
 
 

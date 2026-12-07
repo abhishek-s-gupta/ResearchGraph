@@ -20,6 +20,7 @@ class WorkspaceUpdate(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=200)
     description: str | None = None
     compute_profile: str | None = Field(default=None, max_length=120)
+    agents_paused: bool | None = None
 
 
 class WorkspaceRead(WorkspaceBase):
@@ -27,6 +28,7 @@ class WorkspaceRead(WorkspaceBase):
 
     id: str
     share_token: str | None = None
+    agents_paused: bool = False
     created_at: datetime
     updated_at: datetime
 
@@ -159,13 +161,80 @@ class AgentActionRead(BaseModel):
     id: str
     workspace_id: str
     agent_id: str
+    agent_name: str | None = None
     action_type: str
     command_or_detail: str
     reason: str | None
     status: str
+    simulated: bool = False
     result_summary: str | None
     created_at: datetime
     resolved_at: datetime | None
+
+
+class ReaderIngestRequest(BaseModel):
+    workspace_id: str
+    node_type: str = Field(default="paper", pattern="^(paper|question)$")
+    title: str = Field(..., min_length=1, max_length=255)
+    source_input: str = Field(default="", max_length=12000)
+    group_id: str | None = None
+    position_x: float = 110.0
+    position_y: float = 410.0
+
+
+class ReaderIngestResponse(BaseModel):
+    node: NodeRead
+    agent: AgentRead
+    action: AgentActionRead
+    assigned_group: GroupRead | None = None
+    created_new_group: bool = False
+    suggested_edges: list[EdgeRead] = Field(default_factory=list)
+
+
+class EdgeDecisionRequest(BaseModel):
+    decision: str = Field(..., pattern="^(accept|edit|ignore)$")
+    label: str | None = Field(default=None, max_length=120)
+
+
+class EdgeDecisionResponse(BaseModel):
+    edge: EdgeRead
+    action: AgentActionRead
+
+
+class PendingApprovalRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    workspace_id: str
+    agent_id: str
+    agent_name: str
+    action_type: str
+    command: str
+    reason: str | None
+    status: str
+    redirect_instruction: str | None
+    execution_output: str | None
+    created_at: datetime
+    decided_at: datetime | None
+
+
+class ApprovalRequestCreate(BaseModel):
+    workspace_id: str
+    agent_name: str = Field(default="Env Fixer", max_length=120)
+    action_type: str = Field(default="install_package", pattern="^(install_package|run_code)$")
+    command: str = Field(..., min_length=1, max_length=500)
+    reason: str | None = None
+
+
+class ApprovalDecisionRequest(BaseModel):
+    decision: str = Field(..., pattern="^(approve|reject|redirect)$")
+    redirect_instruction: str | None = Field(default=None, max_length=500)
+
+
+class ApprovalDecisionResponse(BaseModel):
+    approval: PendingApprovalRead
+    agent: AgentRead
+    action: AgentActionRead
 
 
 class FailureMemoryRead(BaseModel):
@@ -246,5 +315,6 @@ class WorkspaceOverview(BaseModel):
     notes: list[NoteRead]
     agents: list[AgentRead]
     agent_actions: list[AgentActionRead]
+    pending_approvals: list[PendingApprovalRead]
     failure_memory: list[FailureMemoryRead]
     timeline_events: list[TimelineEventRead]

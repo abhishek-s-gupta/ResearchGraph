@@ -4,35 +4,41 @@ import type {
   GroupRecord,
   NodeRecord,
   NoteRecord,
-  TimelineEventRecord,
+  PendingApprovalRecord,
 } from "../types";
 import { NodeInspector } from "./NodeInspector";
 import { RightAgentPanel } from "./RightAgentPanel";
 
 interface RightPanelProps {
+  workspaceId: string;
   mode: "agents" | "inspector";
   onModeChange: (mode: "agents" | "inspector") => void;
   selectedNode: NodeRecord | null;
   notes: NoteRecord[];
   groups: GroupRecord[];
   agents: AgentRecord[];
-  pendingAction: AgentActionRecord | null;
-  timelineEvents: TimelineEventRecord[];
+  pendingApprovals: PendingApprovalRecord[];
+  agentActions: AgentActionRecord[];
+  agentsPaused: boolean;
   readOnly?: boolean;
+  onTogglePauseAgents: () => Promise<void>;
   onUpdated: () => Promise<void>;
   onFocusInGraph?: (nodeId: string) => void;
 }
 
 export function RightPanel({
+  workspaceId,
   mode,
   onModeChange,
   selectedNode,
   notes,
   groups,
   agents,
-  pendingAction,
-  timelineEvents,
+  pendingApprovals,
+  agentActions,
+  agentsPaused,
   readOnly = false,
+  onTogglePauseAgents,
   onUpdated,
   onFocusInGraph,
 }: RightPanelProps) {
@@ -41,9 +47,14 @@ export function RightPanel({
   if (!showInspector && selectedNode === null) {
     return (
       <RightAgentPanel
+        workspaceId={workspaceId}
         agents={agents}
-        pendingAction={pendingAction}
-        timelineEvents={timelineEvents}
+        pendingApprovals={pendingApprovals}
+        agentActions={agentActions}
+        agentsPaused={agentsPaused}
+        readOnly={readOnly}
+        onTogglePauseAgents={onTogglePauseAgents}
+        onDataMutated={onUpdated}
       />
     );
   }
@@ -89,9 +100,14 @@ export function RightPanel({
       ) : (
         <div className="flex-1 overflow-y-auto [&>aside]:w-full [&>aside]:border-l-0 [&>aside]:min-h-full">
           <RightAgentPanel
+            workspaceId={workspaceId}
             agents={agents}
-            pendingAction={pendingAction}
-            timelineEvents={timelineEvents}
+            pendingApprovals={pendingApprovals}
+            agentActions={agentActions}
+            agentsPaused={agentsPaused}
+            readOnly={readOnly}
+            onTogglePauseAgents={onTogglePauseAgents}
+            onDataMutated={onUpdated}
           />
         </div>
       )}
