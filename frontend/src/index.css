@@ -1,0 +1,21 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+
+.react-flow__controls-button {
+  background-color: #182235;
+  border-bottom-color: #232F46;
+  color: #F1F5F9;
+  fill: #F1F5F9;
+}
+
+.react-flow__controls-button:hover {
+  background-color: #1F2B42;
+}
