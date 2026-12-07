@@ -3,13 +3,16 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.database import init_db
-from app.routers import edges, nodes, workspaces, ws
+from app.database import SessionLocal, init_db
+from app.routers import edges, groups, nodes, overview, workspaces, ws
+from app.seed import seed_demo_data
 
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     init_db()
+    with SessionLocal() as db:
+        seed_demo_data(db)
     yield
 
 
@@ -31,6 +34,8 @@ app.add_middleware(
 )
 
 app.include_router(workspaces.router)
+app.include_router(overview.router)
+app.include_router(groups.router)
 app.include_router(nodes.router)
 app.include_router(edges.router)
 app.include_router(ws.router)

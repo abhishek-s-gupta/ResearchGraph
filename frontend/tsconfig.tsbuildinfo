@@ -1,1 +1,1 @@
-{"root":["./src/app.tsx","./src/main.tsx"],"version":"5.9.3"}
+{"root":["./src/app.tsx","./src/api.ts","./src/main.tsx","./src/types.ts","./src/components/graphcanvas.tsx","./src/components/leftsidebar.tsx","./src/components/replaytimeline.tsx","./src/components/researchnodecard.tsx","./src/components/rightagentpanel.tsx","./src/components/suggestedlinkcard.tsx","./src/components/topbar.tsx","./src/components/topicgroupnode.tsx"],"version":"5.9.3"}

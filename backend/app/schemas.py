@@ -30,6 +30,36 @@ class WorkspaceRead(WorkspaceBase):
     updated_at: datetime
 
 
+class GroupBase(BaseModel):
+    workspace_id: str
+    title: str = Field(..., min_length=1, max_length=200)
+    color: str = Field(default="#475569", max_length=32)
+    position_x: float = 0.0
+    position_y: float = 0.0
+    width: float = 320.0
+    height: float = 360.0
+
+
+class GroupCreate(GroupBase):
+    pass
+
+
+class GroupUpdate(BaseModel):
+    title: str | None = Field(default=None, min_length=1, max_length=200)
+    color: str | None = Field(default=None, max_length=32)
+    position_x: float | None = None
+    position_y: float | None = None
+    width: float | None = None
+    height: float | None = None
+
+
+class GroupRead(GroupBase):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    created_at: datetime
+
+
 class NodeBase(BaseModel):
     workspace_id: str
     group_id: str | None = None
@@ -99,3 +129,76 @@ class EdgeRead(EdgeBase):
 
     id: str
     created_at: datetime
+
+
+class AgentRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    workspace_id: str
+    name: str
+    role: str
+    avatar_label: str
+    color_token: str
+    status: str
+    current_task: str | None
+    score: int
+    score_history: list[int]
+    created_at: datetime
+
+
+class AgentActionRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    workspace_id: str
+    agent_id: str
+    action_type: str
+    command_or_detail: str
+    reason: str | None
+    status: str
+    result_summary: str | None
+    created_at: datetime
+    resolved_at: datetime | None
+
+
+class FailureMemoryRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    workspace_id: str
+    error_signature: str
+    root_cause: str | None
+    saved_fix: str
+    reuse_count: int
+    source_node_id: str | None
+    fix_node_id: str | None
+    last_used_at: datetime | None
+    created_at: datetime
+
+
+class TimelineEventRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    workspace_id: str
+    step_index: int
+    label: str
+    actor: str
+    event_type: str
+    summary: str
+    node_id: str | None
+    edge_id: str | None
+    payload: dict[str, Any]
+    created_at: datetime
+
+
+class WorkspaceOverview(BaseModel):
+    workspace: WorkspaceRead
+    groups: list[GroupRead]
+    nodes: list[NodeRead]
+    edges: list[EdgeRead]
+    agents: list[AgentRead]
+    agent_actions: list[AgentActionRead]
+    failure_memory: list[FailureMemoryRead]
+    timeline_events: list[TimelineEventRead]

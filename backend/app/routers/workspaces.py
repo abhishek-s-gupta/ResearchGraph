@@ -10,7 +10,7 @@ router = APIRouter(prefix="/api/workspaces", tags=["workspaces"])
 
 @router.get("", response_model=list[WorkspaceRead])
 def list_workspaces(db: Session = Depends(get_db)) -> list[Workspace]:
-    return db.query(Workspace).order_by(Workspace.created_at.desc()).all()
+    return db.query(Workspace).order_by(Workspace.created_at.asc()).all()
 
 
 @router.post("", response_model=WorkspaceRead, status_code=status.HTTP_201_CREATED)

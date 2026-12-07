@@ -1,0 +1,127 @@
+export type NodeType =
+  | "paper"
+  | "dataset"
+  | "code"
+  | "question"
+  | "result"
+  | "failure"
+  | "fix";
+
+export type ViewMode = "Graph" | "What-If" | "Topic" | "List";
+
+export interface Workspace {
+  id: string;
+  name: string;
+  description: string | null;
+  compute_profile: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface GroupRecord {
+  id: string;
+  workspace_id: string;
+  title: string;
+  color: string;
+  position_x: number;
+  position_y: number;
+  width: number;
+  height: number;
+  created_at: string;
+}
+
+export interface NodeRecord {
+  id: string;
+  workspace_id: string;
+  group_id: string | null;
+  node_type: NodeType;
+  title: string;
+  subtitle: string | null;
+  summary: string | null;
+  status: string;
+  tags: string[];
+  metadata_json: Record<string, unknown>;
+  position_x: number;
+  position_y: number;
+  step_index: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface EdgeRecord {
+  id: string;
+  workspace_id: string;
+  source_id: string;
+  target_id: string;
+  edge_type: string;
+  label: string | null;
+  status: "accepted" | "suggested" | "ignored" | string;
+  reason: string | null;
+  step_index: number;
+  created_at: string;
+}
+
+export interface AgentRecord {
+  id: string;
+  workspace_id: string;
+  name: string;
+  role: string;
+  avatar_label: string;
+  color_token: string;
+  status: string;
+  current_task: string | null;
+  score: number;
+  score_history: number[];
+  created_at: string;
+}
+
+export interface AgentActionRecord {
+  id: string;
+  workspace_id: string;
+  agent_id: string;
+  action_type: string;
+  command_or_detail: string;
+  reason: string | null;
+  status: string;
+  result_summary: string | null;
+  created_at: string;
+  resolved_at: string | null;
+}
+
+export interface FailureMemoryRecord {
+  id: string;
+  workspace_id: string;
+  error_signature: string;
+  root_cause: string | null;
+  saved_fix: string;
+  reuse_count: number;
+  source_node_id: string | null;
+  fix_node_id: string | null;
+  last_used_at: string | null;
+  created_at: string;
+}
+
+export interface TimelineEventRecord {
+  id: string;
+  workspace_id: string;
+  step_index: number;
+  label: string;
+  actor: string;
+  event_type: string;
+  summary: string;
+  node_id: string | null;
+  edge_id: string | null;
+  payload: Record<string, unknown>;
+  created_at: string;
+}
+
+export interface WorkspaceOverview {
+  workspace: Workspace;
+  groups: GroupRecord[];
+  nodes: NodeRecord[];
+  edges: EdgeRecord[];
+  agents: AgentRecord[];
+  agent_actions: AgentActionRecord[];
+  failure_memory: FailureMemoryRecord[];
+  timeline_events: TimelineEventRecord[];
+}
