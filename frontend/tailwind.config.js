@@ -55,6 +55,8 @@ export default {
         "gutter-md": "16px",
         "gutter-lg": "24px",
         "gutter-xl": "32px",
+        section: "48px",
+        "page-margin": "16px",
       },
       fontFamily: {
         display: ['"Inter"', "sans-serif"],
@@ -77,6 +79,22 @@ export default {
         "label-sm": ["10px", { lineHeight: "14px", letterSpacing: "0.4px", fontWeight: "600" }],
         "mono-md": ["12px", { lineHeight: "18px", letterSpacing: "0px", fontWeight: "500" }],
         "mono-sm": ["11px", { lineHeight: "16px", letterSpacing: "0px", fontWeight: "400" }],
+      },
+      transitionDuration: {
+        "state-change": "120ms",
+        "surface-enter": "200ms",
+        "surface-exit": "150ms",
+      },
+      transitionTimingFunction: {
+        "state-change": "ease-out",
+        "surface-enter": "cubic-bezier(0.2, 0, 0, 1)",
+        "surface-exit": "cubic-bezier(0.3, 0, 1, 1)",
+      },
+      boxShadow: {
+        "glow-active-node": "0 0 24px rgba(59, 130, 246, 0.16)",
+        "glow-approval": "0 0 24px rgba(239, 68, 68, 0.14)",
+        "glow-knob": "0 0 14px rgba(59, 130, 246, 0.55)",
+        "glow-active-branch": "0 0 24px rgba(34, 197, 94, 0.14)",
       },
     },
   },

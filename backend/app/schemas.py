@@ -26,8 +26,14 @@ class WorkspaceRead(WorkspaceBase):
     model_config = ConfigDict(from_attributes=True)
 
     id: str
+    share_token: str | None = None
     created_at: datetime
     updated_at: datetime
+
+
+class ShareLinkRead(BaseModel):
+    workspace_id: str
+    share_token: str
 
 
 class GroupBase(BaseModel):
@@ -193,11 +199,51 @@ class TimelineEventRead(BaseModel):
     created_at: datetime
 
 
+class NoteBase(BaseModel):
+    workspace_id: str
+    node_id: str | None = None
+    title: str = Field(..., min_length=1, max_length=255)
+    content: str = ""
+    tags: list[str] = Field(default_factory=list)
+
+
+class NoteCreate(NoteBase):
+    pass
+
+
+class NoteUpdate(BaseModel):
+    node_id: str | None = None
+    title: str | None = Field(default=None, min_length=1, max_length=255)
+    content: str | None = None
+    tags: list[str] | None = None
+
+
+class NoteRead(NoteBase):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    created_at: datetime
+    updated_at: datetime
+
+
+class SearchResultItem(BaseModel):
+    kind: str  # node | group | note | tag
+    id: str
+    workspace_id: str
+    workspace_name: str
+    node_id: str | None = None
+    group_id: str | None = None
+    title: str
+    subtitle: str | None = None
+    match_context: str | None = None
+
+
 class WorkspaceOverview(BaseModel):
     workspace: WorkspaceRead
     groups: list[GroupRead]
     nodes: list[NodeRead]
     edges: list[EdgeRead]
+    notes: list[NoteRead]
     agents: list[AgentRead]
     agent_actions: list[AgentActionRead]
     failure_memory: list[FailureMemoryRead]

@@ -9,6 +9,7 @@ from app.models import (
     FailureMemory,
     Group,
     Node,
+    Note,
     TimelineEvent,
     Workspace,
 )
@@ -17,12 +18,8 @@ from app.schemas import WorkspaceOverview
 router = APIRouter(prefix="/api/workspaces", tags=["workspace-overview"])
 
 
-@router.get("/{workspace_id}/overview", response_model=WorkspaceOverview)
-def get_workspace_overview(workspace_id: str, db: Session = Depends(get_db)) -> WorkspaceOverview:
-    workspace = db.get(Workspace, workspace_id)
-    if not workspace:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Workspace not found")
-
+def build_workspace_overview(workspace: Workspace, db: Session) -> WorkspaceOverview:
+    workspace_id = workspace.id
     groups = (
         db.query(Group)
         .filter(Group.workspace_id == workspace_id)
@@ -39,6 +36,12 @@ def get_workspace_overview(workspace_id: str, db: Session = Depends(get_db)) -> 
         db.query(Edge)
         .filter(Edge.workspace_id == workspace_id)
         .order_by(Edge.step_index.asc(), Edge.created_at.asc())
+        .all()
+    )
+    notes = (
+        db.query(Note)
+        .filter(Note.workspace_id == workspace_id)
+        .order_by(Note.created_at.desc())
         .all()
     )
     agents = (
@@ -71,8 +74,17 @@ def get_workspace_overview(workspace_id: str, db: Session = Depends(get_db)) -> 
         groups=groups,
         nodes=nodes,
         edges=edges,
+        notes=notes,
         agents=agents,
         agent_actions=agent_actions,
         failure_memory=failure_memory,
         timeline_events=timeline_events,
     )
+
+
+@router.get("/{workspace_id}/overview", response_model=WorkspaceOverview)
+def get_workspace_overview(workspace_id: str, db: Session = Depends(get_db)) -> WorkspaceOverview:
+    workspace = db.get(Workspace, workspace_id)
+    if not workspace:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Workspace not found")
+    return build_workspace_overview(workspace, db)

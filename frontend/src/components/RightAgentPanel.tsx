@@ -103,19 +103,19 @@ export function RightAgentPanel({
             <footer className="grid grid-cols-3 gap-gutter-sm pt-gutter-xs">
               <button
                 type="button"
-                className="h-8 rounded bg-success text-on-success font-label text-label-lg hover:opacity-90 transition-opacity duration-150"
+                className="h-8 rounded bg-success text-on-success font-label text-label-lg hover:opacity-90 transition-opacity duration-state-change"
               >
                 Approve
               </button>
               <button
                 type="button"
-                className="h-8 rounded bg-surface-container text-on-surface border border-outline-variant font-label text-label-lg hover:bg-surface-container-high transition-colors duration-150"
+                className="h-8 rounded bg-surface-container text-on-surface border border-outline-variant font-label text-label-lg hover:bg-surface-container-high transition-colors duration-state-change"
               >
                 Reject
               </button>
               <button
                 type="button"
-                className="h-8 rounded bg-surface-container text-on-surface border border-outline-variant font-label text-label-lg hover:bg-surface-container-high transition-colors duration-150"
+                className="h-8 rounded bg-surface-container text-on-surface border border-outline-variant font-label text-label-lg hover:bg-surface-container-high transition-colors duration-state-change"
               >
                 Redirect
               </button>

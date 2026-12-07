@@ -9,13 +9,28 @@ export type NodeType =
 
 export type ViewMode = "Graph" | "What-If" | "Topic" | "List";
 
+export type CategoryColor = "amber" | "cyan" | "pink" | "emerald" | "indigo";
+
+export interface NodeComment {
+  id: string;
+  author: string;
+  text: string;
+  created_at: string;
+}
+
 export interface Workspace {
   id: string;
   name: string;
   description: string | null;
   compute_profile: string;
+  share_token: string | null;
   created_at: string;
   updated_at: string;
+}
+
+export interface ShareLinkRead {
+  workspace_id: string;
+  share_token: string;
 }
 
 export interface GroupRecord {
@@ -59,6 +74,29 @@ export interface EdgeRecord {
   reason: string | null;
   step_index: number;
   created_at: string;
+}
+
+export interface NoteRecord {
+  id: string;
+  workspace_id: string;
+  node_id: string | null;
+  title: string;
+  content: string;
+  tags: string[];
+  created_at: string;
+  updated_at: string;
+}
+
+export interface SearchResultItem {
+  kind: "node" | "group" | "note" | string;
+  id: string;
+  workspace_id: string;
+  workspace_name: string;
+  node_id: string | null;
+  group_id: string | null;
+  title: string;
+  subtitle: string | null;
+  match_context: string | null;
 }
 
 export interface AgentRecord {
@@ -120,6 +158,7 @@ export interface WorkspaceOverview {
   groups: GroupRecord[];
   nodes: NodeRecord[];
   edges: EdgeRecord[];
+  notes: NoteRecord[];
   agents: AgentRecord[];
   agent_actions: AgentActionRecord[];
   failure_memory: FailureMemoryRecord[];

@@ -8,6 +8,7 @@ from app.models import (
     FailureMemory,
     Group,
     Node,
+    Note,
     TimelineEvent,
     Workspace,
 )
@@ -45,20 +46,20 @@ def seed_demo_data(db: Session) -> None:
         workspace_id=ws_transformer.id,
         title="Topic: Transformer basics",
         color="#475569",
-        position_x=24,
+        position_x=20,
         position_y=20,
-        width=320,
-        height=390,
+        width=312,
+        height=370,
     )
     grp_repro = Group(
         id="grp-reproduction-run",
         workspace_id=ws_transformer.id,
         title="Topic: Reproduction run",
         color="#475569",
-        position_x=380,
+        position_x=368,
         position_y=20,
-        width=520,
-        height=575,
+        width=500,
+        height=525,
     )
     db.add_all([grp_basics, grp_repro])
     db.flush()
@@ -88,8 +89,24 @@ def seed_demo_data(db: Session) -> None:
         summary="Vaswani et al. Scaled dot-product attention & multi-head Transformer architecture.",
         status="active",
         tags=["must-read", "baseline"],
+        metadata_json={
+            "category": "Core Architecture",
+            "category_color": "amber",
+            "highlights": [
+                "Scaled dot-product attention divides QK^T by sqrt(d_k) to prevent softmax saturation.",
+                "Sinusoidal positional encodings allow extrapolation to unseen sequence lengths.",
+            ],
+            "comments": [
+                {
+                    "id": "c-1",
+                    "author": "Reader",
+                    "text": "Section 3.2.2 multi-head projection sizes match train_small.py.",
+                    "created_at": "2026-12-07T12:04:00Z",
+                }
+            ],
+        },
         position_x=18,
-        position_y=168,
+        position_y=158,
         step_index=1,
     )
     n_paper_annotated = Node(
@@ -103,7 +120,7 @@ def seed_demo_data(db: Session) -> None:
         status="active",
         tags=["must-read"],
         position_x=18,
-        position_y=276,
+        position_y=264,
         step_index=2,
     )
 
@@ -118,8 +135,8 @@ def seed_demo_data(db: Session) -> None:
         summary="5,000 parallel EN-DE sentence pairs prepared for CPU training.",
         status="active",
         tags=["baseline"],
-        position_x=24,
-        position_y=52,
+        position_x=22,
+        position_y=48,
         step_index=2,
     )
     n_code = Node(
@@ -132,8 +149,16 @@ def seed_demo_data(db: Session) -> None:
         summary="4-layer encoder-decoder PyTorch script tuned for 4 CPU threads.",
         status="active",
         tags=["baseline"],
-        position_x=24,
-        position_y=160,
+        metadata_json={
+            "category": "Runnable Script",
+            "category_color": "cyan",
+            "highlights": [
+                "torch.set_num_threads(4) keeps laptop thermals stable during 5-epoch runs."
+            ],
+            "comments": [],
+        },
+        position_x=22,
+        position_y=148,
         step_index=3,
     )
     n_failure = Node(
@@ -146,8 +171,8 @@ def seed_demo_data(db: Session) -> None:
         summary="Run #1 aborted during validation BLEU scoring because sacrebleu was not installed.",
         status="failed",
         tags=["failed"],
-        position_x=130,
-        position_y=266,
+        position_x=115,
+        position_y=244,
         step_index=4,
     )
     n_fix = Node(
@@ -160,8 +185,8 @@ def seed_demo_data(db: Session) -> None:
         summary="Pinned sacrebleu==2.4.0 in requirements and saved pattern to failure memory.",
         status="resolved",
         tags=["failed"],
-        position_x=220,
-        position_y=368,
+        position_x=205,
+        position_y=338,
         step_index=5,
     )
     n_result = Node(
@@ -175,8 +200,8 @@ def seed_demo_data(db: Session) -> None:
         status="completed",
         tags=["baseline"],
         metadata_json={"reproduced_pct": 78, "bleu": 21.3, "paper_bleu": 27.3},
-        position_x=220,
-        position_y=470,
+        position_x=205,
+        position_y=432,
         step_index=6,
     )
 
@@ -274,6 +299,28 @@ def seed_demo_data(db: Session) -> None:
     ]
     db.add_all(edges)
     db.flush()
+
+    # Seeded Notes
+    db.add_all(
+        [
+            Note(
+                id="note-attention-warmup",
+                workspace_id=ws_transformer.id,
+                node_id=n_paper_attention.id,
+                title="LR Warmup Scaling Note",
+                content="Original paper uses 4000 warmup steps on 8x P100s; scale down to 400 steps for 5k Multi30k pairs.",
+                tags=["must-read", "baseline"],
+            ),
+            Note(
+                id="note-train-small-cpu",
+                workspace_id=ws_transformer.id,
+                node_id=n_code.id,
+                title="CPU Thread Budget",
+                content="Keep d_model=256 and n_layers=4 for sub-40min runs; 6 layers projected to hit ~24.8 BLEU in 54m.",
+                tags=["baseline"],
+            ),
+        ]
+    )
 
     # Agents
     agent_reader = Agent(

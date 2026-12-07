@@ -3,6 +3,7 @@ import { NodeResizer, type Node, type NodeProps } from "@xyflow/react";
 export interface TopicGroupData extends Record<string, unknown> {
   title: string;
   reproducedPct?: number | null;
+  searchHighlighted?: boolean;
   onResizeCommit?: (groupId: string, width: number, height: number) => void;
 }
 
@@ -13,8 +14,12 @@ export function TopicGroupNode({ id, data, selected }: NodeProps<TopicGroupFlowN
     <section
       aria-label={data.title}
       className={`w-full h-full rounded-lg border border-dashed ${
-        selected ? "border-primary bg-primary-container/10" : "border-outline bg-surface-container-lowest/40"
-      } p-gutter-md flex flex-col justify-between relative`}
+        data.searchHighlighted
+          ? "border-warning bg-warning-container/10 ring-2 ring-warning/60"
+          : selected
+            ? "border-primary bg-primary-container/10"
+            : "border-outline bg-surface-container-lowest/40"
+      } p-gutter-md flex flex-col justify-between relative transition-all duration-150`}
     >
       <NodeResizer
         isVisible={selected}

@@ -9,15 +9,26 @@ import {
   type Connection,
   type Edge,
   type EdgeChange,
+  type EdgeTypes,
   type Node,
   type NodeChange,
   type NodeTypes,
   type OnNodeDrag,
+  type Viewport,
+  useNodesInitialized,
   useReactFlow,
 } from "@xyflow/react";
 
 import { api } from "../api";
-import type { EdgeRecord, GroupRecord, NodeRecord, NodeType } from "../types";
+import type {
+  CategoryColor,
+  EdgeRecord,
+  GroupRecord,
+  NodeRecord,
+  NodeType,
+  NoteRecord,
+} from "../types";
+import { CustomResearchEdge } from "./CustomResearchEdge";
 import { ResearchNodeCard, type ResearchFlowNode } from "./ResearchNodeCard";
 import { SuggestedLinkCard } from "./SuggestedLinkCard";
 import { TopicGroupNode, type TopicGroupFlowNode } from "./TopicGroupNode";
@@ -29,16 +40,45 @@ const nodeTypes: NodeTypes = {
   researchNode: ResearchNodeCard,
 };
 
+const edgeTypes: EdgeTypes = {
+  researchEdge: CustomResearchEdge,
+};
+
+const ADD_MENU_ITEMS: Array<{
+  type: NodeType;
+  label: string;
+  dotClass: string;
+}> = [
+  { type: "paper", label: "Paper", dotClass: "bg-warning" },
+  { type: "dataset", label: "Dataset", dotClass: "bg-tertiary" },
+  { type: "code", label: "Code", dotClass: "bg-secondary" },
+  { type: "question", label: "Question", dotClass: "bg-primary" },
+  { type: "result", label: "Result", dotClass: "bg-success" },
+  { type: "failure", label: "Failure", dotClass: "bg-error" },
+  { type: "fix", label: "Fix", dotClass: "bg-error/80" },
+];
+
+export interface FocusRequest {
+  nodeId?: string | null;
+  groupId?: string | null;
+  nonce: number;
+}
+
 interface GraphCanvasProps {
   workspaceId: string;
   groups: GroupRecord[];
   nodeRecords: NodeRecord[];
   edgeRecords: EdgeRecord[];
+  notes: NoteRecord[];
   searchQuery: string;
   activeTag: string | null;
+  selectedNodeId: string | null;
+  highlightedNodeId: string | null;
+  highlightedGroupId: string | null;
+  focusRequest: FocusRequest | null;
+  readOnly?: boolean;
+  onSelectNode: (nodeId: string | null) => void;
   onDataMutated: () => Promise<void>;
-  quickAddType: NodeType | null;
-  onQuickAddHandled: () => void;
 }
 
 function getEdgeStroke(
@@ -63,8 +103,12 @@ function getEdgeStroke(
 function buildFlowNodes(
   groups: GroupRecord[],
   nodeRecords: NodeRecord[],
+  notes: NoteRecord[],
   searchQuery: string,
   activeTag: string | null,
+  selectedNodeId: string | null,
+  highlightedNodeId: string | null,
+  highlightedGroupId: string | null,
   onResizeCommit: (groupId: string, width: number, height: number) => void
 ): AppFlowNode[] {
   const query = searchQuery.trim().toLowerCase();
@@ -88,6 +132,7 @@ function buildFlowNodes(
       data: {
         title: g.title,
         reproducedPct,
+        searchHighlighted: g.id === highlightedGroupId,
         onResizeCommit,
       },
       zIndex: -1,
@@ -95,24 +140,54 @@ function buildFlowNodes(
   });
 
   const researchNodes: ResearchFlowNode[] = nodeRecords.map((n) => {
+    const nodeNotes = notes.filter((note) => note.node_id === n.id);
+    const highlights = Array.isArray(n.metadata_json?.highlights)
+      ? (n.metadata_json.highlights as string[])
+      : [];
+    const comments = Array.isArray(n.metadata_json?.comments)
+      ? (n.metadata_json.comments as unknown[])
+      : [];
+    const category =
+      typeof n.metadata_json?.category === "string"
+        ? n.metadata_json.category
+        : null;
+    const categoryColor =
+      typeof n.metadata_json?.category_color === "string"
+        ? (n.metadata_json.category_color as CategoryColor)
+        : null;
+
     const matchesSearch =
       !query ||
       n.title.toLowerCase().includes(query) ||
       (n.subtitle ?? "").toLowerCase().includes(query) ||
-      n.tags.some((t) => t.toLowerCase().includes(query));
+      (n.summary ?? "").toLowerCase().includes(query) ||
+      n.tags.some((t) => t.toLowerCase().includes(query)) ||
+      (category ?? "").toLowerCase().includes(query) ||
+      nodeNotes.some(
+        (note) =>
+          note.title.toLowerCase().includes(query) ||
+          note.content.toLowerCase().includes(query)
+      );
     const matchesTag = !activeTag || n.tags.includes(activeTag);
 
     return {
       id: n.id,
       type: "researchNode",
       position: { x: n.position_x, y: n.position_y },
+      selected: n.id === selectedNodeId,
       ...(n.group_id ? { parentId: n.group_id } : {}),
       data: {
         nodeType: n.node_type,
         title: n.title,
         subtitle: n.subtitle,
         tags: n.tags,
+        category,
+        categoryColor,
+        noteCount: nodeNotes.length,
+        highlightCount: highlights.length,
+        commentCount: comments.length,
         dimmed: !(matchesSearch && matchesTag),
+        searchHighlighted: n.id === highlightedNodeId,
       },
       zIndex: 1,
     };
@@ -130,14 +205,14 @@ function buildFlowEdges(
     .filter((e) => e.status === "accepted")
     .map((e) => ({
       id: e.id,
+      type: "researchEdge",
       source: e.source_id,
       target: e.target_id,
       sourceHandle: "right",
       targetHandle: "left",
-      type: "default",
-      label: e.label ?? undefined,
+      label: e.label ?? e.edge_type,
+      data: { labelText: e.label ?? e.edge_type },
       style: { stroke: getEdgeStroke(e, nodeMap), strokeWidth: 1.6 },
-      labelStyle: { fill: "#94A3B8", fontSize: 11 },
     }));
 }
 
@@ -146,21 +221,30 @@ export function GraphCanvas({
   groups,
   nodeRecords,
   edgeRecords,
+  notes,
   searchQuery,
   activeTag,
+  selectedNodeId,
+  highlightedNodeId,
+  highlightedGroupId,
+  focusRequest,
+  readOnly = false,
+  onSelectNode,
   onDataMutated,
-  quickAddType,
-  onQuickAddHandled,
 }: GraphCanvasProps) {
-  const { fitView } = useReactFlow();
+  const { fitView, setViewport } = useReactFlow();
+  const nodesInitialized = useNodesInitialized();
   const [flowNodes, setFlowNodes] = useState<AppFlowNode[]>([]);
   const [flowEdges, setFlowEdges] = useState<Edge[]>([]);
-  const [addingNode, setAddingNode] = useState(false);
-  const [newNodeTitle, setNewNodeTitle] = useState("");
-  const [newNodeType, setNewNodeType] = useState<NodeType>("question");
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [pendingType, setPendingType] = useState<NodeType | null>(null);
+  const [quickTitle, setQuickTitle] = useState("");
+  const [handledFocusNonce, setHandledFocusNonce] = useState<number>(0);
+  const [fittedWorkspaceId, setFittedWorkspaceId] = useState<string>("");
 
   const handleResizeCommit = useCallback(
     async (groupId: string, width: number, height: number) => {
+      if (readOnly) return;
       try {
         await api.updateGroup(groupId, { width, height });
         await onDataMutated();
@@ -168,7 +252,7 @@ export function GraphCanvas({
         console.error("Failed to resize group:", err);
       }
     },
-    [onDataMutated]
+    [readOnly, onDataMutated]
   );
 
   useEffect(() => {
@@ -176,31 +260,72 @@ export function GraphCanvas({
       buildFlowNodes(
         groups,
         nodeRecords,
+        notes,
         searchQuery,
         activeTag,
+        selectedNodeId,
+        highlightedNodeId,
+        highlightedGroupId,
         handleResizeCommit
       )
     );
-  }, [groups, nodeRecords, searchQuery, activeTag, handleResizeCommit]);
+  }, [
+    groups,
+    nodeRecords,
+    notes,
+    searchQuery,
+    activeTag,
+    selectedNodeId,
+    highlightedNodeId,
+    highlightedGroupId,
+    handleResizeCommit,
+  ]);
 
   useEffect(() => {
     setFlowEdges(buildFlowEdges(edgeRecords, nodeRecords));
   }, [edgeRecords, nodeRecords]);
 
   useEffect(() => {
-    if (quickAddType) {
-      setNewNodeType(quickAddType);
-      setAddingNode(true);
-      onQuickAddHandled();
+    if (!nodesInitialized || fittedWorkspaceId === workspaceId) return;
+    setFittedWorkspaceId(workspaceId);
+
+    const savedRaw = localStorage.getItem(`researchgraph.viewport.v2.${workspaceId}`);
+    if (savedRaw) {
+      try {
+        const vp = JSON.parse(savedRaw) as Viewport;
+        if (
+          typeof vp.x === "number" &&
+          typeof vp.y === "number" &&
+          typeof vp.zoom === "number"
+        ) {
+          void setViewport(vp, { duration: 200 });
+          return;
+        }
+      } catch {
+        // fallback to fitView
+      }
     }
-  }, [quickAddType, onQuickAddHandled]);
+    void fitView({ padding: 0.15, minZoom: 0.8, maxZoom: 1.4, duration: 250 });
+  }, [nodesInitialized, workspaceId, fittedWorkspaceId, fitView, setViewport]);
 
   useEffect(() => {
+    if (!focusRequest || focusRequest.nonce === handledFocusNonce) return;
+    const targetId = focusRequest.nodeId ?? focusRequest.groupId;
+    if (!targetId) return;
+    const existsInCanvas = flowNodes.some((n) => n.id === targetId);
+    if (!existsInCanvas) return;
+
+    setHandledFocusNonce(focusRequest.nonce);
     const timer = window.setTimeout(() => {
-      fitView({ padding: 0.14, duration: 250 });
+      void fitView({
+        nodes: [{ id: targetId }],
+        padding: 0.45,
+        maxZoom: 1.25,
+        duration: 450,
+      });
     }, 60);
     return () => window.clearTimeout(timer);
-  }, [workspaceId, fitView]);
+  }, [focusRequest, handledFocusNonce, flowNodes, fitView]);
 
   const suggestedEdge = useMemo(
     () => edgeRecords.find((e) => e.status === "suggested") ?? null,
@@ -210,7 +335,8 @@ export function GraphCanvas({
   const selectedResearchNodes = useMemo(
     () =>
       flowNodes.filter(
-        (n): n is ResearchFlowNode => n.selected === true && n.type === "researchNode"
+        (n): n is ResearchFlowNode =>
+          n.selected === true && n.type === "researchNode"
       ),
     [flowNodes]
   );
@@ -228,7 +354,7 @@ export function GraphCanvas({
 
   const onConnect = useCallback(
     async (connection: Connection) => {
-      if (!connection.source || !connection.target) return;
+      if (readOnly || !connection.source || !connection.target) return;
       try {
         const created = await api.createEdge({
           workspace_id: workspaceId,
@@ -241,10 +367,13 @@ export function GraphCanvas({
           ...eds,
           {
             id: created.id,
+            type: "researchEdge",
             source: created.source_id,
             target: created.target_id,
             sourceHandle: connection.sourceHandle ?? "right",
             targetHandle: connection.targetHandle ?? "left",
+            label: created.edge_type,
+            data: { labelText: created.edge_type },
             style: { stroke: "#475569", strokeWidth: 1.6 },
           },
         ]);
@@ -253,11 +382,12 @@ export function GraphCanvas({
         console.error("Failed to create edge:", err);
       }
     },
-    [workspaceId, onDataMutated]
+    [readOnly, workspaceId, onDataMutated]
   );
 
   const onNodeDragStop: OnNodeDrag<AppFlowNode> = useCallback(
     async (_event, draggedNode) => {
+      if (readOnly) return;
       if (draggedNode.type === "topicGroup") {
         try {
           await api.updateGroup(draggedNode.id, {
@@ -325,7 +455,6 @@ export function GraphCanvas({
           }
           return clone;
         });
-        // Keep parent groups before child nodes
         const parents = updated.filter((n) => n.type === "topicGroup");
         const children = updated.filter((n) => n.type !== "topicGroup");
         return [...parents, ...children];
@@ -341,11 +470,12 @@ export function GraphCanvas({
         console.error("Failed to persist node drag:", err);
       }
     },
-    [flowNodes]
+    [readOnly, flowNodes]
   );
 
   const onEdgesDelete = useCallback(
     async (deleted: Edge[]) => {
+      if (readOnly) return;
       try {
         await Promise.all(deleted.map((e) => api.deleteEdge(e.id)));
         await onDataMutated();
@@ -353,11 +483,12 @@ export function GraphCanvas({
         console.error("Failed to delete edges:", err);
       }
     },
-    [onDataMutated]
+    [readOnly, onDataMutated]
   );
 
   const onNodesDelete = useCallback(
     async (deleted: Node[]) => {
+      if (readOnly) return;
       try {
         await Promise.all(
           deleted.map((n) =>
@@ -371,40 +502,45 @@ export function GraphCanvas({
         console.error("Failed to delete nodes:", err);
       }
     },
-    [onDataMutated]
+    [readOnly, onDataMutated]
   );
 
-  const handleCreateNode = async (e: React.FormEvent) => {
+  const handleQuickCreateNode = async (e: React.FormEvent) => {
     e.preventDefault();
-    const title = newNodeTitle.trim();
+    if (readOnly || !pendingType) return;
+    const title = quickTitle.trim();
     if (!title) return;
     try {
-      await api.createNode({
+      const created = await api.createNode({
         workspace_id: workspaceId,
-        node_type: newNodeType,
+        node_type: pendingType,
         title,
-        subtitle: newNodeType.charAt(0).toUpperCase() + newNodeType.slice(1),
-        position_x: 120 + Math.round(Math.random() * 80),
-        position_y: 440 + Math.round(Math.random() * 60),
+        subtitle: pendingType.charAt(0).toUpperCase() + pendingType.slice(1),
+        position_x: 100 + Math.round(Math.random() * 80),
+        position_y: 410 + Math.round(Math.random() * 60),
       });
-      setNewNodeTitle("");
-      setAddingNode(false);
+      setQuickTitle("");
+      setPendingType(null);
+      setMenuOpen(false);
       await onDataMutated();
+      onSelectNode(created.id);
     } catch (err) {
       console.error("Failed to create node:", err);
     }
   };
 
   const handleCreateEmptyGroup = async () => {
+    if (readOnly) return;
     try {
       await api.createGroup({
         workspace_id: workspaceId,
         title: `Topic: Cluster ${groups.length + 1}`,
         position_x: 60 + groups.length * 40,
-        position_y: 420,
-        width: 320,
-        height: 220,
+        position_y: 410,
+        width: 312,
+        height: 200,
       });
+      setMenuOpen(false);
       await onDataMutated();
     } catch (err) {
       console.error("Failed to create group:", err);
@@ -412,7 +548,7 @@ export function GraphCanvas({
   };
 
   const handleGroupSelected = async () => {
-    if (selectedResearchNodes.length === 0) return;
+    if (readOnly || selectedResearchNodes.length === 0) return;
     const absPositions = selectedResearchNodes.map((n) => {
       const parent = n.parentId
         ? flowNodes.find((g) => g.id === n.parentId)
@@ -456,6 +592,7 @@ export function GraphCanvas({
   };
 
   const handleUngroupSelected = async () => {
+    if (readOnly) return;
     const grouped = selectedResearchNodes.filter((n) => n.parentId);
     if (grouped.length === 0) return;
     try {
@@ -478,8 +615,9 @@ export function GraphCanvas({
   };
 
   const handleAcceptSuggested = async (edgeId: string) => {
+    if (readOnly) return;
     try {
-      await api.updateEdge(edgeId, { status: "accepted", label: null });
+      await api.updateEdge(edgeId, { status: "accepted", label: "mirrors" });
       await onDataMutated();
     } catch (err) {
       console.error("Failed to accept suggested link:", err);
@@ -487,6 +625,7 @@ export function GraphCanvas({
   };
 
   const handleIgnoreSuggested = async (edgeId: string) => {
+    if (readOnly) return;
     try {
       await api.updateEdge(edgeId, { status: "ignored" });
       await onDataMutated();
@@ -501,17 +640,36 @@ export function GraphCanvas({
         nodes={flowNodes}
         edges={flowEdges}
         nodeTypes={nodeTypes}
+        edgeTypes={edgeTypes}
         onNodesChange={onNodesChange}
         onEdgesChange={onEdgesChange}
         onConnect={onConnect}
         onNodeDragStop={onNodeDragStop}
         onNodesDelete={onNodesDelete}
         onEdgesDelete={onEdgesDelete}
+        onNodeClick={(_e, node) => {
+          if (node.type === "researchNode") {
+            onSelectNode(node.id);
+          }
+        }}
+        onPaneClick={() => onSelectNode(null)}
+        onMoveEnd={(_event, viewport) => {
+          if (!readOnly && fittedWorkspaceId === workspaceId) {
+            localStorage.setItem(
+              `researchgraph.viewport.v2.${workspaceId}`,
+              JSON.stringify(viewport)
+            );
+          }
+        }}
+        nodesDraggable={!readOnly}
+        nodesConnectable={!readOnly}
+        elementsSelectable
         fitView
+        fitViewOptions={{ padding: 0.15, minZoom: 0.8, maxZoom: 1.4 }}
         colorMode="dark"
-        minZoom={0.3}
-        maxZoom={2}
-        deleteKeyCode={["Backspace", "Delete"]}
+        minZoom={0.5}
+        maxZoom={2.2}
+        deleteKeyCode={readOnly ? null : ["Backspace", "Delete"]}
       >
         <Background
           variant={BackgroundVariant.Dots}
@@ -522,95 +680,110 @@ export function GraphCanvas({
         <Controls position="bottom-right" showInteractive={false} />
       </ReactFlow>
 
-      {/* Compact Canvas Action Bar (Add / Group) */}
-      <div className="absolute top-2 right-2 z-10 flex items-center gap-1.5 bg-surface-container-low/90 backdrop-blur border border-outline-variant rounded-md p-1">
-        <button
-          type="button"
-          onClick={() => setAddingNode((prev) => !prev)}
-          className="px-2.5 py-1 rounded-sm text-label-md font-label text-on-surface hover:bg-surface-container-high transition-colors"
-        >
-          + Node
-        </button>
-        <button
-          type="button"
-          onClick={handleCreateEmptyGroup}
-          className="px-2.5 py-1 rounded-sm text-label-md font-label text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high transition-colors"
-        >
-          + Group
-        </button>
-        {selectedResearchNodes.length > 0 && (
-          <>
-            <span className="w-px h-4 bg-outline-variant" aria-hidden="true" />
-            <button
-              type="button"
-              onClick={handleGroupSelected}
-              className="px-2.5 py-1 rounded-sm text-label-md font-label bg-primary-container text-on-primary-container border border-primary/40 hover:bg-primary/25 transition-colors"
-            >
-              Group ({selectedResearchNodes.length})
-            </button>
-            {selectedResearchNodes.some((n) => Boolean(n.parentId)) && (
+      {/* Compact Floating Toolbar (+ dropdown + selection grouping) */}
+      {!readOnly && (
+        <div className="absolute top-2 right-2 z-20 flex items-center gap-1.5">
+          {selectedResearchNodes.length > 0 && (
+            <div className="flex items-center gap-1 bg-surface-container-low/95 backdrop-blur border border-outline-variant rounded-md p-1 shadow-md">
               <button
                 type="button"
-                onClick={handleUngroupSelected}
-                className="px-2.5 py-1 rounded-sm text-label-md font-label text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high transition-colors"
+                onClick={handleGroupSelected}
+                className="px-2 py-1 rounded-sm text-label-md font-label bg-primary-container text-on-primary-container border border-primary/40 hover:bg-primary/25 transition-colors"
               >
-                Ungroup
+                Group ({selectedResearchNodes.length})
               </button>
-            )}
-          </>
-        )}
-      </div>
+              {selectedResearchNodes.some((n) => Boolean(n.parentId)) && (
+                <button
+                  type="button"
+                  onClick={handleUngroupSelected}
+                  className="px-2 py-1 rounded-sm text-label-md font-label text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high transition-colors"
+                >
+                  Ungroup
+                </button>
+              )}
+            </div>
+          )}
 
-      {/* Inline Quick-Add Node Popover */}
-      {addingNode && (
-        <form
-          onSubmit={handleCreateNode}
-          className="absolute top-12 right-2 z-20 w-72 rounded-md bg-surface-container border border-outline-variant p-3 shadow-xl flex flex-col gap-2"
-        >
-          <div className="flex items-center justify-between">
-            <span className="font-label text-label-lg text-on-surface">
-              Add graph node
-            </span>
+          <div className="relative">
             <button
               type="button"
-              onClick={() => setAddingNode(false)}
-              className="text-on-surface-variant hover:text-on-surface text-xs"
+              onClick={() => {
+                setMenuOpen((prev) => !prev);
+                setPendingType(null);
+              }}
+              aria-label="Add node or topic group"
+              className="w-8 h-8 rounded-md bg-surface-container-low/95 backdrop-blur border border-outline-variant text-on-surface hover:bg-surface-container-high flex items-center justify-center shadow-md font-title text-headline-md"
             >
-              Esc
+              +
             </button>
+
+            {menuOpen && (
+              <div className="absolute right-0 top-10 w-52 rounded-md bg-surface-container border border-outline-variant p-1.5 shadow-2xl flex flex-col gap-0.5">
+                {!pendingType ? (
+                  <>
+                    {ADD_MENU_ITEMS.map((item) => (
+                      <button
+                        key={item.type}
+                        type="button"
+                        onClick={() => setPendingType(item.type)}
+                        className="w-full text-left px-2.5 py-1.5 rounded-sm hover:bg-surface-container-high flex items-center gap-2 text-body-sm text-on-surface transition-colors"
+                      >
+                        <span
+                          className={`w-2 h-2 rounded-sm ${item.dotClass} shrink-0`}
+                        />
+                        <span>{item.label}</span>
+                      </button>
+                    ))}
+                    <div className="my-1 border-t border-outline-variant" />
+                    <button
+                      type="button"
+                      onClick={handleCreateEmptyGroup}
+                      className="w-full text-left px-2.5 py-1.5 rounded-sm hover:bg-surface-container-high text-body-sm text-on-surface-variant hover:text-on-surface transition-colors"
+                    >
+                      + Topic group
+                    </button>
+                  </>
+                ) : (
+                  <form
+                    onSubmit={handleQuickCreateNode}
+                    className="p-1.5 flex flex-col gap-1.5"
+                  >
+                    <span className="font-label text-label-md text-on-surface-variant capitalize">
+                      New {pendingType} node
+                    </span>
+                    <input
+                      type="text"
+                      autoFocus
+                      value={quickTitle}
+                      onChange={(e) => setQuickTitle(e.target.value)}
+                      placeholder="Enter title..."
+                      className="h-7 px-2 rounded bg-surface-container-low border border-outline-variant text-body-sm text-on-surface placeholder:text-on-surface-variant focus:outline-none focus:border-primary"
+                    />
+                    <div className="flex gap-1">
+                      <button
+                        type="submit"
+                        className="flex-1 h-7 rounded bg-primary-container text-on-primary-container border border-primary/40 font-label text-label-md"
+                      >
+                        Add
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setPendingType(null)}
+                        className="px-2 h-7 rounded bg-surface-container-low text-on-surface-variant border border-outline-variant font-label text-label-md"
+                      >
+                        Back
+                      </button>
+                    </div>
+                  </form>
+                )}
+              </div>
+            )}
           </div>
-          <select
-            value={newNodeType}
-            onChange={(e) => setNewNodeType(e.target.value as NodeType)}
-            className="h-8 px-2 rounded bg-surface-container-low border border-outline-variant text-body-sm text-on-surface focus:outline-none focus:border-primary"
-          >
-            <option value="question">Question (blue)</option>
-            <option value="paper">Paper (amber)</option>
-            <option value="dataset">Dataset (teal)</option>
-            <option value="code">Code (violet)</option>
-            <option value="result">Result (green)</option>
-            <option value="failure">Failure (coral)</option>
-            <option value="fix">Fix (coral)</option>
-          </select>
-          <input
-            type="text"
-            autoFocus
-            value={newNodeTitle}
-            onChange={(e) => setNewNodeTitle(e.target.value)}
-            placeholder="Node title..."
-            className="h-8 px-2.5 rounded bg-surface-container-low border border-outline-variant text-body-sm text-on-surface placeholder:text-on-surface-variant focus:outline-none focus:border-primary"
-          />
-          <button
-            type="submit"
-            className="h-8 rounded bg-primary-container text-on-primary-container border border-primary/40 font-label text-label-lg hover:bg-primary/25 transition-colors"
-          >
-            Add to canvas
-          </button>
-        </form>
+        </div>
       )}
 
       {/* Floating Suggested Link Card (Bottom Left of Canvas) */}
-      {suggestedEdge && (
+      {suggestedEdge && !readOnly && (
         <div className="absolute bottom-3 left-3 z-10">
           <SuggestedLinkCard
             suggestedEdge={suggestedEdge}

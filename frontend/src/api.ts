@@ -3,6 +3,9 @@ import type {
   GroupRecord,
   NodeRecord,
   NodeType,
+  NoteRecord,
+  SearchResultItem,
+  ShareLinkRead,
   Workspace,
   WorkspaceOverview,
 } from "./types";
@@ -27,8 +30,29 @@ async function request<T>(url: string, init?: RequestInit): Promise<T> {
 
 export const api = {
   listWorkspaces: () => request<Workspace[]>("/api/workspaces"),
+  createWorkspace: (payload: {
+    name: string;
+    description?: string | null;
+    compute_profile?: string;
+  }) =>
+    request<Workspace>("/api/workspaces", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
   getWorkspaceOverview: (workspaceId: string) =>
     request<WorkspaceOverview>(`/api/workspaces/${workspaceId}/overview`),
+  createShareLink: (workspaceId: string) =>
+    request<ShareLinkRead>(`/api/workspaces/${workspaceId}/share`, {
+      method: "POST",
+    }),
+  getSharedWorkspace: (shareToken: string) =>
+    request<WorkspaceOverview>(`/api/share/${encodeURIComponent(shareToken)}`),
+
+  search: (q: string, workspaceId?: string) => {
+    const params = new URLSearchParams({ q });
+    if (workspaceId) params.set("workspace_id", workspaceId);
+    return request<SearchResultItem[]>(`/api/search?${params.toString()}`);
+  },
 
   createNode: (payload: {
     workspace_id: string;
@@ -38,6 +62,7 @@ export const api = {
     subtitle?: string | null;
     summary?: string | null;
     tags?: string[];
+    metadata_json?: Record<string, unknown>;
     position_x: number;
     position_y: number;
     step_index?: number;
@@ -57,6 +82,7 @@ export const api = {
       summary: string | null;
       status: string;
       tags: string[];
+      metadata_json: Record<string, unknown>;
       position_x: number;
       position_y: number;
     }>
@@ -132,4 +158,32 @@ export const api = {
 
   deleteGroup: (groupId: string) =>
     request<void>(`/api/groups/${groupId}`, { method: "DELETE" }),
+
+  createNote: (payload: {
+    workspace_id: string;
+    node_id?: string | null;
+    title: string;
+    content: string;
+    tags?: string[];
+  }) =>
+    request<NoteRecord>("/api/notes", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  updateNote: (
+    noteId: string,
+    payload: Partial<{
+      title: string;
+      content: string;
+      tags: string[];
+    }>
+  ) =>
+    request<NoteRecord>(`/api/notes/${noteId}`, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    }),
+
+  deleteNote: (noteId: string) =>
+    request<void>(`/api/notes/${noteId}`, { method: "DELETE" }),
 };

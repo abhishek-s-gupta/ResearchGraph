@@ -1,0 +1,52 @@
+warning: in the working copy of 'backend/app/database.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'backend/app/main.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'backend/app/models.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'backend/app/routers/overview.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'backend/app/routers/workspaces.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'backend/app/schemas.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'backend/app/seed.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'frontend/dist/index.html', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'frontend/src/App.tsx', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'frontend/src/api.ts', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'frontend/src/components/GraphCanvas.tsx', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'frontend/src/components/LeftSidebar.tsx', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'frontend/src/components/ReplayTimeline.tsx', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'frontend/src/components/ResearchNodeCard.tsx', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'frontend/src/components/RightAgentPanel.tsx', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'frontend/src/components/TopBar.tsx', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'frontend/src/components/TopicGroupNode.tsx', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'frontend/src/index.css', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'frontend/src/types.ts', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'frontend/tailwind.config.js', LF will be replaced by CRLF the next time Git touches it
+ backend/app/__pycache__/database.cpython-313.pyc   | Bin [31m1878[m -> [32m2685[m bytes
+ backend/app/__pycache__/main.cpython-313.pyc       | Bin [31m1981[m -> [32m2161[m bytes
+ backend/app/__pycache__/models.cpython-313.pyc     | Bin [31m14918[m -> [32m15024[m bytes
+ backend/app/__pycache__/schemas.cpython-313.pyc    | Bin [31m9042[m -> [32m11073[m bytes
+ backend/app/__pycache__/seed.cpython-313.pyc       | Bin [31m11688[m -> [32m12892[m bytes
+ backend/app/database.py                            |  12 [32m+[m
+ backend/app/main.py                                |   4 [32m+[m[31m-[m
+ backend/app/models.py                              |   1 [32m+[m
+ .../routers/__pycache__/overview.cpython-313.pyc   | Bin [31m3875[m -> [32m4445[m bytes
+ .../routers/__pycache__/workspaces.cpython-313.pyc | Bin [31m3702[m -> [32m5347[m bytes
+ backend/app/routers/overview.py                    |  24 [32m+[m[31m-[m
+ backend/app/routers/workspaces.py                  |  45 [32m++[m[31m-[m
+ backend/app/schemas.py                             |  46 [32m+++[m
+ backend/app/seed.py                                |  83 [32m+++[m[31m-[m
+ backend/researchgraph.db                           | Bin [31m155648[m -> [32m159744[m bytes
+ frontend/dist/assets/index-BebJ5m2a.js             |  71 [31m----[m
+ frontend/dist/assets/index-C48oZLxC.css            |   1 [31m-[m
+ frontend/dist/index.html                           |   4 [32m+[m[31m-[m
+ frontend/src/App.tsx                               | 291 [32m+++++++++++[m[31m---[m
+ frontend/src/api.ts                                |  54 [32m+++[m
+ frontend/src/components/GraphCanvas.tsx            | 419 [32m+++++++++++++++[m[31m------[m
+ frontend/src/components/LeftSidebar.tsx            | 184 [32m++++++[m[31m---[m
+ frontend/src/components/ReplayTimeline.tsx         | 108 [32m++++[m[31m--[m
+ frontend/src/components/ResearchNodeCard.tsx       | 102 [32m++++[m[31m-[m
+ frontend/src/components/RightAgentPanel.tsx        |   6 [32m+[m[31m-[m
+ frontend/src/components/TopBar.tsx                 | 190 [32m+++++++++[m[31m-[m
+ frontend/src/components/TopicGroupNode.tsx         |   9 [32m+[m[31m-[m
+ frontend/src/index.css                             |   7 [32m+[m[31m-[m
+ frontend/src/types.ts                              |  39 [32m++[m
+ frontend/tailwind.config.js                        |  18 [32m+[m
+ frontend/tsconfig.tsbuildinfo                      |   2 [32m+[m[31m-[m
+ 31 files changed, 1321 insertions(+), 399 deletions(-)

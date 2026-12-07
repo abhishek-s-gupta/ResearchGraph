@@ -1,63 +1,130 @@
-import type { FailureMemoryRecord, NodeType, Workspace } from "../types";
+import { useState } from "react";
+import type { FailureMemoryRecord, Workspace } from "../types";
 
 interface LeftSidebarProps {
   workspaces: Workspace[];
   activeWorkspaceId: string;
   onSelectWorkspace: (workspaceId: string) => void;
+  onCreateWorkspace: (name: string, description: string) => Promise<void>;
   activeTag: string | null;
   onToggleTag: (tag: string) => void;
-  onQuickAddNode: (nodeType: NodeType) => void;
   failureMemory: FailureMemoryRecord[];
+  availableTags: string[];
+  saveStatus: "saved" | "saving";
+  readOnly?: boolean;
 }
 
-const NODE_TYPE_LEGEND: Array<{
-  type: NodeType;
-  label: string;
-  dotClass: string;
-}> = [
-  { type: "paper", label: "Paper", dotClass: "bg-warning" },
-  { type: "dataset", label: "Dataset", dotClass: "bg-tertiary" },
-  { type: "code", label: "Code", dotClass: "bg-secondary" },
-  { type: "question", label: "Question", dotClass: "bg-primary" },
-  { type: "result", label: "Result", dotClass: "bg-success" },
-  { type: "failure", label: "Failure / fix", dotClass: "bg-error" },
+const NODE_TYPE_LEGEND = [
+  { label: "Paper", dotClass: "bg-warning" },
+  { label: "Dataset", dotClass: "bg-tertiary" },
+  { label: "Code", dotClass: "bg-secondary" },
+  { label: "Question", dotClass: "bg-primary" },
+  { label: "Result", dotClass: "bg-success" },
+  { label: "Failure / fix", dotClass: "bg-error" },
 ];
 
-const TAG_CHIPS = [
-  {
-    name: "must-read",
-    classes: "bg-warning-container text-on-warning-container border-warning/40",
-  },
-  {
-    name: "baseline",
-    classes: "bg-primary-container text-on-primary-container border-primary/40",
-  },
-  {
-    name: "failed",
-    classes: "bg-error-container text-on-error-container border-error/40",
-  },
-];
+function getTagClass(tag: string): string {
+  if (tag === "must-read") {
+    return "bg-warning-container text-on-warning-container border-warning/40";
+  }
+  if (tag === "failed") {
+    return "bg-error-container text-on-error-container border-error/40";
+  }
+  return "bg-primary-container text-on-primary-container border-primary/40";
+}
 
 export function LeftSidebar({
   workspaces,
   activeWorkspaceId,
   onSelectWorkspace,
+  onCreateWorkspace,
   activeTag,
   onToggleTag,
-  onQuickAddNode,
   failureMemory,
+  availableTags,
+  saveStatus,
+  readOnly = false,
 }: LeftSidebarProps) {
+  const [creatingWs, setCreatingWs] = useState(false);
+  const [newWsName, setNewWsName] = useState("");
+  const [newWsDesc, setNewWsDesc] = useState("");
+
   const failuresRecorded = failureMemory.length;
   const fixesReused = failureMemory.reduce((acc, item) => acc + item.reuse_count, 0);
+
+  const handleSubmitWs = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newWsName.trim()) return;
+    await onCreateWorkspace(newWsName.trim(), newWsDesc.trim());
+    setNewWsName("");
+    setNewWsDesc("");
+    setCreatingWs(false);
+  };
 
   return (
     <aside className="w-[240px] shrink-0 border-r border-outline-variant bg-surface p-gutter-md flex flex-col justify-between gap-gutter-lg overflow-y-auto">
       <div className="flex flex-col gap-gutter-lg">
         {/* Workspaces */}
         <section className="flex flex-col gap-gutter-sm">
-          <h2 className="font-label text-label-md text-on-surface-variant px-gutter-xs">
-            Workspaces
-          </h2>
+          <div className="flex items-center justify-between px-gutter-xs">
+            <h2 className="font-label text-label-md text-on-surface-variant">
+              Workspaces
+            </h2>
+            <div className="flex items-center gap-1.5">
+              <span className="text-[10px] font-mono text-on-surface-variant">
+                {saveStatus === "saving" ? "Saving..." : "Saved"}
+              </span>
+              {!readOnly && (
+                <button
+                  type="button"
+                  onClick={() => setCreatingWs((prev) => !prev)}
+                  title="New workspace"
+                  className="text-[11px] font-label px-1.5 py-0.5 rounded bg-surface-container text-on-surface-variant hover:text-on-surface border border-outline-variant"
+                >
+                  +
+                </button>
+              )}
+            </div>
+          </div>
+
+          {creatingWs && !readOnly && (
+            <form
+              onSubmit={handleSubmitWs}
+              className="rounded bg-surface-container-low border border-outline-variant p-2 flex flex-col gap-1.5"
+            >
+              <input
+                type="text"
+                autoFocus
+                value={newWsName}
+                onChange={(e) => setNewWsName(e.target.value)}
+                placeholder="Workspace name"
+                className="h-7 px-2 rounded bg-surface-container border border-outline-variant text-body-sm text-on-surface placeholder:text-on-surface-variant focus:outline-none focus:border-primary"
+              />
+              <input
+                type="text"
+                value={newWsDesc}
+                onChange={(e) => setNewWsDesc(e.target.value)}
+                placeholder="Goal (optional)"
+                className="h-7 px-2 rounded bg-surface-container border border-outline-variant text-body-sm text-on-surface placeholder:text-on-surface-variant focus:outline-none focus:border-primary"
+              />
+              <div className="flex gap-1">
+                <button
+                  type="submit"
+                  className="flex-1 h-7 rounded bg-primary-container text-on-primary-container border border-primary/40 font-label text-label-md"
+                >
+                  Create
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setCreatingWs(false)}
+                  className="px-2 h-7 rounded bg-surface-container text-on-surface-variant border border-outline-variant font-label text-label-md"
+                >
+                  Cancel
+                </button>
+              </div>
+            </form>
+          )}
+
           <ul className="flex flex-col gap-gutter-xs">
             {workspaces.map((ws) => {
               const isActive = ws.id === activeWorkspaceId;
@@ -65,16 +132,19 @@ export function LeftSidebar({
                 <li key={ws.id}>
                   <button
                     type="button"
+                    disabled={readOnly && !isActive}
                     onClick={() => onSelectWorkspace(ws.id)}
                     className={
                       isActive
                         ? "w-full text-left flex items-center px-gutter-sm py-gutter-xs rounded bg-primary-container/60 border border-primary/60 text-on-surface"
-                        : "w-full text-left flex items-center px-gutter-sm py-gutter-xs rounded text-on-surface-variant hover:bg-surface-container hover:text-on-surface transition-colors duration-150"
+                        : "w-full text-left flex items-center px-gutter-sm py-gutter-xs rounded text-on-surface-variant hover:bg-surface-container hover:text-on-surface transition-colors duration-state-change ease-state-change disabled:opacity-40"
                     }
                   >
                     <span
                       className={
-                        isActive ? "font-title text-title-sm truncate" : "font-body text-body-md truncate"
+                        isActive
+                          ? "font-title text-title-sm truncate"
+                          : "font-body text-body-md truncate"
                       }
                     >
                       {ws.name}
@@ -86,29 +156,21 @@ export function LeftSidebar({
           </ul>
         </section>
 
-        {/* Node Types Legend */}
+        {/* Single Node Types Legend */}
         <section className="flex flex-col gap-gutter-sm">
           <h2 className="font-label text-label-md text-on-surface-variant px-gutter-xs">
             Node types
           </h2>
           <ul className="flex flex-col gap-gutter-xs px-gutter-xs">
             {NODE_TYPE_LEGEND.map((item) => (
-              <li key={item.type} className="group flex items-center justify-between gap-gutter-sm">
-                <div className="flex items-center gap-gutter-sm">
-                  <span
-                    className={`w-2.5 h-2.5 rounded-sm ${item.dotClass} shrink-0`}
-                    aria-hidden="true"
-                  />
-                  <span className="font-body text-body-sm text-on-surface">{item.label}</span>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => onQuickAddNode(item.type)}
-                  title={`Add ${item.label} node`}
-                  className="opacity-0 group-hover:opacity-100 focus:opacity-100 text-[11px] px-1.5 py-0.5 rounded bg-surface-container text-on-surface-variant hover:text-on-surface border border-outline-variant transition-opacity"
-                >
-                  +
-                </button>
+              <li key={item.label} className="flex items-center gap-gutter-sm">
+                <span
+                  className={`w-2.5 h-2.5 rounded-sm ${item.dotClass} shrink-0`}
+                  aria-hidden="true"
+                />
+                <span className="font-body text-body-sm text-on-surface">
+                  {item.label}
+                </span>
               </li>
             ))}
           </ul>
@@ -120,18 +182,20 @@ export function LeftSidebar({
             Tags
           </h2>
           <div className="flex flex-col items-start gap-gutter-xs px-gutter-xs">
-            {TAG_CHIPS.map((tag) => {
-              const selected = activeTag === tag.name;
+            {availableTags.map((tag) => {
+              const selected = activeTag === tag;
               return (
                 <button
-                  key={tag.name}
+                  key={tag}
                   type="button"
-                  onClick={() => onToggleTag(tag.name)}
-                  className={`inline-flex items-center px-gutter-sm py-0.5 rounded-full border transition-all ${tag.classes} ${
+                  onClick={() => onToggleTag(tag)}
+                  className={`inline-flex items-center px-gutter-sm py-0.5 rounded-full border transition-all duration-state-change ${getTagClass(
+                    tag
+                  )} ${
                     selected ? "ring-2 ring-on-surface/50" : "hover:opacity-90"
                   }`}
                 >
-                  <span className="font-label text-label-md">{tag.name}</span>
+                  <span className="font-label text-label-md">{tag}</span>
                 </button>
               );
             })}
@@ -141,7 +205,9 @@ export function LeftSidebar({
 
       {/* Research Memory Summary */}
       <section className="rounded-md bg-surface-container-low border border-outline-variant p-gutter-md flex flex-col gap-gutter-xs">
-        <h2 className="font-label text-label-lg text-on-surface">Research memory</h2>
+        <h2 className="font-label text-label-lg text-on-surface">
+          Research memory
+        </h2>
         <p className="font-body text-body-sm text-on-surface-variant tabular-nums">
           {failuresRecorded} failures recorded
         </p>
@@ -152,7 +218,9 @@ export function LeftSidebar({
           <p className="font-label text-label-md text-on-surface-variant">
             Next best experiment:
           </p>
-          <p className="font-label text-label-lg text-success">Try 6 layers vs 4</p>
+          <p className="font-label text-label-lg text-success">
+            Try 6 layers vs 4
+          </p>
         </div>
       </section>
     </aside>

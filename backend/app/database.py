@@ -33,6 +33,18 @@ def get_db() -> Generator[Session, None, None]:
 
 
 def init_db() -> None:
+    from sqlalchemy import text
     from app import models  # noqa: F401
 
     Base.metadata.create_all(bind=engine)
+    with engine.connect() as conn:
+        cols = [row[1] for row in conn.execute(text("PRAGMA table_info(workspaces)")).fetchall()]
+        if "share_token" not in cols:
+            conn.execute(text("ALTER TABLE workspaces ADD COLUMN share_token VARCHAR(64)"))
+            conn.execute(
+                text(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS ix_workspaces_share_token "
+                    "ON workspaces (share_token)"
+                )
+            )
+            conn.commit()

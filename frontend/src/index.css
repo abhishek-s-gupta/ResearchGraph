@@ -33,12 +33,11 @@ body,
   box-shadow: 0 0 14px rgba(59, 130, 246, 0.55);
 }
 
-.react-flow__node-topicGroup {
-  background: transparent !important;
-  border: none !important;
-  padding: 0 !important;
+.glow-active-branch {
+  box-shadow: 0 0 24px rgba(34, 197, 94, 0.14);
 }
 
+.react-flow__node-topicGroup,
 .react-flow__node-researchNode {
   background: transparent !important;
   border: none !important;
