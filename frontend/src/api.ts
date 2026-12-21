@@ -10,6 +10,7 @@ import type {
   ReaderIngestResponse,
   SearchResultItem,
   ShareLinkRead,
+  WhatIfRunStartResponse,
   Workspace,
   WorkspaceOverview,
 } from "./types";
@@ -247,6 +248,28 @@ export const api = {
     }
   ) =>
     request<ApprovalDecisionResponse>(`/api/approvals/${approvalId}/decide`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  runReproduction: (payload: {
+    workspace_id: string;
+    layers?: number;
+    epochs?: number;
+    samples?: number;
+    force_failure?: boolean;
+  }) =>
+    request<{ status: string; workspace_id: string }>("/api/experiments/run", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  runWhatIf: (payload: {
+    workspace_id: string;
+    prompt: string;
+    baseline_experiment_id?: string | null;
+  }) =>
+    request<WhatIfRunStartResponse>("/api/experiments/what-if", {
       method: "POST",
       body: JSON.stringify(payload),
     }),

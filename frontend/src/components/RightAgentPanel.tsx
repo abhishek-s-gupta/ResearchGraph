@@ -3,6 +3,7 @@ import { api } from "../api";
 import type {
   AgentActionRecord,
   AgentRecord,
+  FailureMemoryRecord,
   PendingApprovalRecord,
 } from "../types";
 
@@ -11,6 +12,7 @@ interface RightAgentPanelProps {
   agents: AgentRecord[];
   pendingApprovals: PendingApprovalRecord[];
   agentActions: AgentActionRecord[];
+  failureMemory: FailureMemoryRecord[];
   agentsPaused: boolean;
   readOnly?: boolean;
   onTogglePauseAgents: () => Promise<void>;
@@ -51,6 +53,7 @@ export function RightAgentPanel({
   agents,
   pendingApprovals,
   agentActions,
+  failureMemory,
   agentsPaused,
   readOnly = false,
   onTogglePauseAgents,
@@ -59,6 +62,8 @@ export function RightAgentPanel({
   const [redirectOpen, setRedirectOpen] = useState(false);
   const [redirectText, setRedirectText] = useState("");
   const [deciding, setDeciding] = useState(false);
+  const [startingRun, setStartingRun] = useState(false);
+  const [forceFailure, setForceFailure] = useState(true);
   const [gateNotice, setGateNotice] = useState<string | null>(null);
   const [proposeOpen, setProposeOpen] = useState(false);
   const [proposeType, setProposeType] = useState<"install_package" | "run_code">(
@@ -73,6 +78,28 @@ export function RightAgentPanel({
   const agentNameMap = new Map(agents.map((a) => [a.id, a.name]));
   const pendingList = pendingApprovals.filter((p) => p.status === "pending");
   const currentApproval = pendingList[0] ?? null;
+  const runnerWorking = agents.some(
+    (a) => a.name === "Runner" && a.status === "working"
+  );
+
+  const handleRunReproduction = async () => {
+    if (readOnly || agentsPaused || runnerWorking) return;
+    setStartingRun(true);
+    setGateNotice(null);
+    try {
+      await api.runReproduction({
+        workspace_id: workspaceId,
+        layers: 4,
+        epochs: 5,
+        samples: 5000,
+        force_failure: forceFailure,
+      });
+    } catch (err) {
+      setGateNotice(err instanceof Error ? err.message : "Failed to start run");
+    } finally {
+      setStartingRun(false);
+    }
+  };
 
   const handleDecision = async (
     approvalId: string,
@@ -152,6 +179,36 @@ export function RightAgentPanel({
             </button>
           )}
         </div>
+
+        {/* Run Reproduction Control */}
+        {!readOnly && (
+          <div className="rounded-md bg-surface-container-low border border-outline-variant p-2.5 flex flex-col gap-2">
+            <button
+              type="button"
+              disabled={agentsPaused || startingRun || runnerWorking}
+              onClick={() => void handleRunReproduction()}
+              className="w-full h-8 rounded bg-success text-on-success font-label text-label-lg inline-flex items-center justify-center gap-1.5 hover:opacity-90 transition-opacity duration-state-change disabled:opacity-40"
+            >
+              <span className="material-symbols-outlined text-[16px]">
+                play_arrow
+              </span>
+              {runnerWorking
+                ? "Runner executing..."
+                : startingRun
+                  ? "Starting run..."
+                  : "Run reproduction"}
+            </button>
+            <label className="flex items-center justify-between gap-2 text-[11px] text-on-surface-variant cursor-pointer">
+              <span>Demo mode: force missing sacrebleu</span>
+              <input
+                type="checkbox"
+                checked={forceFailure}
+                onChange={(e) => setForceFailure(e.target.checked)}
+                className="rounded border-outline bg-surface-container text-primary focus:ring-primary"
+              />
+            </label>
+          </div>
+        )}
 
         {agentsPaused && (
           <div className="rounded bg-warning-container/70 border border-warning/40 px-2.5 py-1.5 font-body text-body-sm text-on-warning-container">
@@ -389,6 +446,50 @@ export function RightAgentPanel({
           )
         )}
 
+        {/* Failure Memory Panel */}
+        <section className="flex flex-col gap-gutter-sm pt-gutter-xs">
+          <div className="flex items-center justify-between">
+            <h2 className="font-title text-title-sm text-on-surface">
+              Failure memory
+            </h2>
+            <span className="font-mono text-[10px] text-on-surface-variant tabular-nums">
+              {failureMemory.length} patterns
+            </span>
+          </div>
+
+          {failureMemory.length === 0 ? (
+            <p className="rounded bg-surface-container-low border border-outline-variant px-2.5 py-2 font-body text-body-sm text-on-surface-variant">
+              No failures learned yet.
+            </p>
+          ) : (
+            <ul className="flex flex-col gap-1.5">
+              {failureMemory.map((fm) => (
+                <li
+                  key={fm.id}
+                  className="rounded bg-surface-container-low border border-outline-variant px-2.5 py-2 flex flex-col gap-1"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <span className="font-mono text-mono-sm text-on-error-container break-all">
+                      {fm.error_signature}
+                    </span>
+                    <span className="px-1.5 py-0.2 rounded-full bg-success-container text-on-success-container border border-success/40 font-mono text-[10px] tabular-nums shrink-0">
+                      reused {fm.reuse_count}x
+                    </span>
+                  </div>
+                  <p className="font-body text-body-sm text-on-surface">
+                    Fix: {fm.saved_fix}
+                  </p>
+                  {fm.result_summary && (
+                    <p className="font-body text-[11px] text-on-surface-variant">
+                      Result: {fm.result_summary}
+                    </p>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+
         {/* Real-Time Live Feed (from agent_actions + WebSocket) */}
         <section className="flex flex-col gap-gutter-sm pt-gutter-xs">
           <div className="flex items-center justify-between">
@@ -402,7 +503,7 @@ export function RightAgentPanel({
 
           {agentActions.length === 0 ? (
             <p className="rounded bg-surface-container-low border border-outline-variant px-3 py-2.5 font-body text-body-sm text-on-surface-variant">
-              No agent actions yet. Add a Paper or Question from + to run Reader.
+              No agent actions yet. Add a Paper/Question or click Run reproduction.
             </p>
           ) : (
             <ul className="flex flex-col gap-gutter-sm">
@@ -412,13 +513,17 @@ export function RightAgentPanel({
                   agentNameMap.get(action.agent_id) ??
                   "Agent";
                 const statusClass =
-                  action.status === "rejected" || action.status === "ignored"
+                  action.status === "rejected" ||
+                  action.status === "ignored" ||
+                  action.status === "failed"
                     ? "bg-error-container text-on-error-container border-error/40"
                     : action.status === "pending_approval"
                       ? "bg-warning-container text-on-warning-container border-warning/40"
                       : action.status === "redirected"
                         ? "bg-secondary-container text-on-secondary-container border-secondary/40"
-                        : "bg-success-container text-on-success-container border-success/40";
+                        : action.status === "running"
+                          ? "bg-primary-container text-on-primary-container border-primary/40"
+                          : "bg-success-container text-on-success-container border-success/40";
                 return (
                   <li
                     key={action.id}

@@ -1,18 +1,29 @@
 import { useMemo, useState } from "react";
+import { api } from "../api";
 import type {
+  AgentActionRecord,
   AgentRecord,
+  ExperimentRecord,
   FailureMemoryRecord,
-  NodeRecord,
-  TimelineEventRecord,
 } from "../types";
 
 interface WhatIfComparisonViewProps {
-  nodes: NodeRecord[];
+  workspaceId: string;
+  experiments: ExperimentRecord[];
   failureMemory: FailureMemoryRecord[];
-  timelineEvents: TimelineEventRecord[];
+  agentActions: AgentActionRecord[];
   agents: AgentRecord[];
+  agentsPaused: boolean;
   readOnly?: boolean;
+  onSwitchToGraph?: () => void;
 }
+
+const QUICK_CHIPS = [
+  "learning rate x2",
+  "6 layers",
+  "batch size 16",
+  "cosine schedule",
+];
 
 const SPARKLINE_COLORS: Record<string, string> = {
   warning: "#F59E0B",
@@ -54,182 +65,293 @@ function buildSparklinePoints(history: number[]): string {
     .join(" ");
 }
 
-function getStatusChip(eventType: string): { label: string; classes: string } {
-  if (eventType.includes("fail")) {
+function formatDuration(exp: ExperimentRecord | null): string {
+  if (!exp) return "—";
+  if (typeof exp.duration_seconds === "number") {
+    return exp.duration_seconds >= 60
+      ? `${(exp.duration_seconds / 60).toFixed(1)} min`
+      : `${exp.duration_seconds.toFixed(1)}s`;
+  }
+  if (typeof exp.wall_clock_minutes === "number") {
+    return `${exp.wall_clock_minutes} min`;
+  }
+  return "—";
+}
+
+function getDurationSeconds(exp: ExperimentRecord | null): number {
+  if (!exp) return 0;
+  if (typeof exp.duration_seconds === "number") return exp.duration_seconds;
+  if (typeof exp.wall_clock_minutes === "number") return exp.wall_clock_minutes * 60;
+  return 0;
+}
+
+function formatActionTime(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "now";
+  return date.toLocaleTimeString([], {
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  });
+}
+
+function getActionChip(status: string): { label: string; classes: string } {
+  if (status === "rejected" || status === "failed" || status === "ignored") {
     return {
-      label: "Retired",
+      label: status,
       classes: "bg-error-container text-on-error-container border-error/40",
     };
   }
-  if (eventType.includes("memory") || eventType.includes("approval")) {
+  if (status === "redirected" || status === "pending_approval") {
     return {
-      label: "Merged",
+      label: status === "pending_approval" ? "Gated" : "Redirected",
       classes:
         "bg-secondary-container text-on-secondary-container border-secondary/40",
     };
   }
   return {
-    label: "Spawned",
+    label: status === "running" ? "Running" : "Completed",
     classes: "bg-success-container text-on-success-container border-success/40",
   };
 }
 
 export function WhatIfComparisonView({
-  nodes,
+  workspaceId,
+  experiments,
   failureMemory,
-  timelineEvents,
+  agentActions,
   agents,
+  agentsPaused,
   readOnly = false,
+  onSwitchToGraph,
 }: WhatIfComparisonViewProps) {
-  const [editingParams, setEditingParams] = useState(false);
-  const [layers, setLayers] = useState<4 | 6 | 8>(6);
-  const [schedule, setSchedule] = useState<"cosine" | "fixed">("cosine");
-  const [warmupSteps, setWarmupSteps] = useState(400);
-  const [launchedRun, setLaunchedRun] = useState(false);
+  const [prompt, setPrompt] = useState("");
+  const [selectedWhatIfId, setSelectedWhatIfId] = useState<string>("");
+  const [submitting, setSubmitting] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
 
-  const resultNode = useMemo(
-    () => nodes.find((n) => n.node_type === "result") ?? null,
-    [nodes]
+  const baselineExp = useMemo(() => {
+    return (
+      experiments.find((e) => e.is_baseline) ??
+      experiments.find((e) => e.status === "completed" && !e.parent_experiment_id) ??
+      experiments[0] ??
+      null
+    );
+  }, [experiments]);
+
+  const whatIfRuns = useMemo(
+    () =>
+      experiments.filter(
+        (e) =>
+          Boolean(e.parent_experiment_id) ||
+          Boolean(e.what_if_prompt) ||
+          e.is_projected
+      ),
+    [experiments]
   );
-  const codeNode = useMemo(
-    () => nodes.find((n) => n.node_type === "code") ?? null,
-    [nodes]
+
+  const activeWhatIf = useMemo(() => {
+    if (selectedWhatIfId) {
+      const found = whatIfRuns.find((e) => e.id === selectedWhatIfId);
+      if (found) return found;
+    }
+    return whatIfRuns[0] ?? null;
+  }, [whatIfRuns, selectedWhatIfId]);
+
+  const runnerWorking = agents.some(
+    (a) => a.name === "Runner" && a.status === "working"
   );
+
+  const handleRunWhatIf = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const clean = prompt.trim();
+    if (!clean || readOnly || agentsPaused || submitting) return;
+    setSubmitting(true);
+    setNotice(null);
+    try {
+      const res = await api.runWhatIf({
+        workspace_id: workspaceId,
+        prompt: clean,
+        baseline_experiment_id: baselineExp?.id ?? null,
+      });
+      if (res.requires_approval) {
+        setNotice(
+          "What-If requires a package install and was paused at the approval gate. Switch to Graph / Agent team to approve."
+        );
+      } else {
+        setPrompt("");
+        setSelectedWhatIfId("");
+      }
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : "Failed to run What-If");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleChipClick = (chip: string) => {
+    setPrompt((prev) => {
+      const trimmed = prev.trim();
+      if (!trimmed) return chip;
+      if (trimmed.toLowerCase().includes(chip.toLowerCase())) return trimmed;
+      return `${trimmed}, ${chip}`;
+    });
+  };
 
   const baseBleu =
-    typeof resultNode?.metadata_json?.bleu === "number"
-      ? (resultNode.metadata_json.bleu as number)
-      : 21.3;
-  const paperBleu =
-    typeof resultNode?.metadata_json?.paper_bleu === "number"
-      ? (resultNode.metadata_json.paper_bleu as number)
+    typeof baselineExp?.metrics?.bleu === "number"
+      ? (baselineExp.metrics.bleu as number)
+      : 0;
+  const baseLoss =
+    typeof baselineExp?.metrics?.loss === "number"
+      ? (baselineExp.metrics.loss as number)
+      : 0;
+  const basePaperBleu =
+    typeof baselineExp?.metrics?.paper_bleu === "number"
+      ? (baselineExp.metrics.paper_bleu as number)
       : 27.3;
   const basePct =
-    typeof resultNode?.metadata_json?.reproduced_pct === "number"
-      ? (resultNode.metadata_json.reproduced_pct as number)
-      : 78;
+    typeof baselineExp?.metrics?.reproduced_pct === "number"
+      ? (baselineExp.metrics.reproduced_pct as number)
+      : Math.round((baseBleu / basePaperBleu) * 100);
 
-  // Dynamic projected metrics based on editable What-If branch parameters
-  const layerDelta = layers === 6 ? 2.4 : layers === 8 ? 3.1 : 0;
-  const schedDelta = schedule === "cosine" ? 1.1 : 0;
-  const projectedBleu = Number((baseBleu + layerDelta + schedDelta).toFixed(1));
-  const deltaBleu = Number((projectedBleu - baseBleu).toFixed(1));
-  const projectedPct = Math.min(99, Math.round((projectedBleu / paperBleu) * 100));
-  const estMinutes = layers === 6 ? 54 : layers === 8 ? 72 : 38;
-  const estParams = layers === 6 ? "16.2M" : layers === 8 ? "21.0M" : "11.4M";
-  const estRam = layers === 6 ? "3.9 GB" : layers === 8 ? "5.1 GB" : "2.8 GB";
+  const newBleu =
+    typeof activeWhatIf?.metrics?.bleu === "number"
+      ? (activeWhatIf.metrics.bleu as number)
+      : 0;
+  const newLoss =
+    typeof activeWhatIf?.metrics?.loss === "number"
+      ? (activeWhatIf.metrics.loss as number)
+      : 0;
+  const newPct =
+    typeof activeWhatIf?.metrics?.reproduced_pct === "number"
+      ? (activeWhatIf.metrics.reproduced_pct as number)
+      : Math.round((newBleu / basePaperBleu) * 100);
+
+  const bleuDelta = Number((newBleu - baseBleu).toFixed(1));
+  const maxBleu = Math.max(basePaperBleu, baseBleu, newBleu, 1);
+  const maxLoss = Math.max(baseLoss, newLoss, 1.5);
+  const baseSec = getDurationSeconds(baselineExp);
+  const newSec = getDurationSeconds(activeWhatIf);
+  const maxSec = Math.max(baseSec, newSec, 1);
 
   const sortedAgents = useMemo(
     () => [...agents].sort((a, b) => b.score - a.score),
     [agents]
   );
 
-  const logEvents = useMemo(
-    () => [...timelineEvents].slice(-4).reverse(),
-    [timelineEvents]
-  );
-
   return (
     <div className="flex-1 min-h-0 overflow-y-auto p-gutter-sm flex flex-col gap-gutter-lg">
-      {/* Section Header */}
-      <div className="flex items-center justify-between gap-gutter-md flex-wrap">
-        <div className="flex flex-col gap-gutter-xs">
-          <h1 className="font-headline text-headline-lg text-on-surface">
-            What-if branch comparison
-          </h1>
-          <p className="font-body text-body-md text-on-surface-variant">
-            Comparing verified baseline (4 layers) against projected {layers}-layer{" "}
-            {schedule} schedule on Multi30k CPU.
-          </p>
+      {/* Header + What-If Prompt Form */}
+      <div className="flex flex-col gap-gutter-sm">
+        <div className="flex items-center justify-between gap-gutter-md flex-wrap">
+          <div className="flex flex-col gap-gutter-xs">
+            <h1 className="font-headline text-headline-lg text-on-surface">
+              What-if branch comparison
+            </h1>
+            <p className="font-body text-body-md text-on-surface-variant">
+              Test parameter hypotheses against the baseline run with live CPU
+              reproduction and LLM analysis.
+            </p>
+          </div>
+
+          <div className="flex items-center gap-2">
+            {whatIfRuns.length > 1 && (
+              <select
+                value={activeWhatIf?.id ?? ""}
+                onChange={(e) => setSelectedWhatIfId(e.target.value)}
+                aria-label="Select what-if run"
+                className="h-8 px-2.5 rounded bg-surface-container border border-outline-variant text-body-sm text-on-surface focus:outline-none focus:border-primary"
+              >
+                {whatIfRuns.map((run) => (
+                  <option key={run.id} value={run.id}>
+                    {run.name} ({run.status})
+                  </option>
+                ))}
+              </select>
+            )}
+            {onSwitchToGraph && (
+              <button
+                type="button"
+                onClick={onSwitchToGraph}
+                className="inline-flex items-center gap-1.5 px-3 h-8 rounded bg-surface-container text-on-surface border border-outline-variant hover:bg-surface-container-high font-label text-label-md"
+              >
+                View on Graph
+              </button>
+            )}
+          </div>
         </div>
 
-        <div className="flex items-center gap-gutter-sm">
-          {!readOnly && (
-            <>
-              <button
-                type="button"
-                onClick={() => setEditingParams((prev) => !prev)}
-                className="inline-flex items-center gap-gutter-xs px-gutter-md h-8 rounded bg-surface-container text-on-surface border border-outline-variant hover:bg-surface-container-high transition-colors duration-state-change ease-state-change"
-              >
+        {/* Prompt Input & Quick Chips */}
+        {!readOnly && (
+          <div className="rounded-md bg-surface-container-low border border-outline-variant p-gutter-md flex flex-col gap-2.5">
+            <form onSubmit={handleRunWhatIf} className="flex items-center gap-2">
+              <div className="flex-1 relative">
                 <span
-                  className="material-symbols-outlined text-[16px] text-on-surface-variant"
+                  className="material-symbols-outlined text-[16px] text-primary absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
                   aria-hidden="true"
                 >
-                  tune
+                  science
                 </span>
-                <span className="font-label text-label-lg">Edit parameters</span>
-              </button>
-
+                <input
+                  type="text"
+                  disabled={agentsPaused || submitting || runnerWorking}
+                  value={prompt}
+                  onChange={(e) => setPrompt(e.target.value)}
+                  placeholder="Try a What-If: e.g. 6 layers with learning rate x2 and batch size 16..."
+                  className="w-full h-9 pl-9 pr-3 rounded bg-surface-container border border-outline-variant text-body-md text-on-surface placeholder:text-on-surface-variant focus:outline-none focus:border-primary disabled:opacity-50"
+                />
+              </div>
               <button
-                type="button"
-                onClick={() => setLaunchedRun(true)}
-                className="inline-flex items-center gap-gutter-xs px-gutter-md h-8 rounded bg-success text-on-success hover:opacity-90 transition-opacity duration-state-change ease-state-change"
+                type="submit"
+                disabled={
+                  agentsPaused || submitting || runnerWorking || !prompt.trim()
+                }
+                className="inline-flex items-center gap-gutter-xs px-gutter-md h-9 rounded bg-success text-on-success hover:opacity-90 transition-opacity duration-state-change disabled:opacity-40 font-label text-label-lg shrink-0"
               >
-                <span
-                  className="material-symbols-outlined text-[16px]"
-                  aria-hidden="true"
-                >
+                <span className="material-symbols-outlined text-[16px]">
                   play_arrow
                 </span>
-                <span className="font-label text-label-lg">
-                  {launchedRun ? "Run #3 queued" : "Launch Run #3"}
-                </span>
+                {runnerWorking
+                  ? "Runner running..."
+                  : submitting
+                    ? "Parsing..."
+                    : "Run What-If"}
               </button>
-            </>
-          )}
-        </div>
+            </form>
+
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className="font-label text-label-md text-on-surface-variant">
+                Quick chips:
+              </span>
+              {QUICK_CHIPS.map((chip) => (
+                <button
+                  key={chip}
+                  type="button"
+                  disabled={agentsPaused || submitting}
+                  onClick={() => handleChipClick(chip)}
+                  className="px-2.5 py-0.5 rounded-full bg-surface-container border border-outline-variant hover:border-primary/60 text-label-md font-label text-on-surface transition-colors disabled:opacity-40"
+                >
+                  + {chip}
+                </button>
+              ))}
+              {agentsPaused && (
+                <span className="ml-auto font-label text-label-md text-warning">
+                  Agents paused — resume to run What-If
+                </span>
+              )}
+            </div>
+
+            {notice && (
+              <p className="rounded bg-warning-container/70 border border-warning/40 px-3 py-1.5 text-body-sm text-on-warning-container">
+                {notice}
+              </p>
+            )}
+          </div>
+        )}
       </div>
 
-      {/* Interactive Parameter Editor */}
-      {editingParams && !readOnly && (
-        <section className="rounded-md bg-surface-container-low border border-outline-variant p-gutter-md grid grid-cols-1 md:grid-cols-3 gap-gutter-md">
-          <label className="flex flex-col gap-1">
-            <span className="font-label text-label-md text-on-surface-variant">
-              Encoder / Decoder Layers
-            </span>
-            <select
-              value={layers}
-              onChange={(e) => setLayers(Number(e.target.value) as 4 | 6 | 8)}
-              className="h-8 px-2.5 rounded bg-surface-container border border-outline-variant text-body-sm text-on-surface focus:outline-none focus:border-primary"
-            >
-              <option value={4}>4 layers (baseline)</option>
-              <option value={6}>6 layers (recommended)</option>
-              <option value={8}>8 layers (deep)</option>
-            </select>
-          </label>
-
-          <label className="flex flex-col gap-1">
-            <span className="font-label text-label-md text-on-surface-variant">
-              LR Schedule
-            </span>
-            <select
-              value={schedule}
-              onChange={(e) => setSchedule(e.target.value as "cosine" | "fixed")}
-              className="h-8 px-2.5 rounded bg-surface-container border border-outline-variant text-body-sm text-on-surface focus:outline-none focus:border-primary"
-            >
-              <option value="cosine">Cosine decay</option>
-              <option value="fixed">Fixed LR</option>
-            </select>
-          </label>
-
-          <label className="flex flex-col gap-1">
-            <span className="font-label text-label-md text-on-surface-variant">
-              Warmup Steps
-            </span>
-            <input
-              type="number"
-              min={100}
-              max={4000}
-              step={100}
-              value={warmupSteps}
-              onChange={(e) => setWarmupSteps(Number(e.target.value) || 400)}
-              className="h-8 px-2.5 rounded bg-surface-container border border-outline-variant font-mono text-mono-md text-on-surface focus:outline-none focus:border-primary"
-            />
-          </label>
-        </section>
-      )}
-
-      {/* Top Row: Side-by-Side Result Cards + Explanation Card */}
+      {/* Top Row: Side-by-Side Result Cards + Why It Differs Card */}
       <section
         aria-label="Result comparison"
         className="grid grid-cols-12 gap-gutter-md items-stretch"
@@ -240,14 +362,16 @@ export function WhatIfComparisonView({
             <header className="flex items-start justify-between gap-gutter-sm">
               <div className="flex flex-col gap-gutter-xs">
                 <span className="font-label text-label-md text-on-surface-variant">
-                  Baseline · Run #2
+                  Baseline · Run #{baselineExp?.run_number ?? 2}
                 </span>
                 <h2 className="font-headline text-headline-md text-on-surface">
-                  4 layers · Fixed LR
+                  {baselineExp?.name ?? "Baseline run"}
                 </h2>
               </div>
               <span className="inline-flex items-center px-gutter-sm py-0.5 rounded-full bg-primary-container text-on-primary-container border border-primary/40">
-                <span className="font-label text-label-md">Verified</span>
+                <span className="font-label text-label-md">
+                  {baselineExp?.status ?? "verified"}
+                </span>
               </span>
             </header>
 
@@ -257,45 +381,47 @@ export function WhatIfComparisonView({
                   Validation BLEU
                 </span>
                 <p className="font-display text-display-lg text-on-surface tabular-nums">
-                  {baseBleu}
+                  {baseBleu || "—"}
                 </p>
               </div>
               <span className="font-label text-label-md text-on-surface-variant tabular-nums">
-                {basePct}% of paper ({paperBleu})
+                {basePct}% of paper ({basePaperBleu})
               </span>
             </div>
 
             <dl className="grid grid-cols-2 gap-gutter-sm">
               <div className="rounded bg-surface-container-low border border-outline-variant px-gutter-sm py-gutter-sm">
                 <dt className="font-label text-label-md text-on-surface-variant">
-                  Wall-clock
+                  Loss
                 </dt>
                 <dd className="font-mono text-mono-md text-on-surface tabular-nums">
-                  38 min
+                  {baseLoss ? baseLoss.toFixed(4) : "—"}
                 </dd>
               </div>
               <div className="rounded bg-surface-container-low border border-outline-variant px-gutter-sm py-gutter-sm">
                 <dt className="font-label text-label-md text-on-surface-variant">
-                  Parameters
+                  Duration
                 </dt>
                 <dd className="font-mono text-mono-md text-on-surface tabular-nums">
-                  11.4M
+                  {formatDuration(baselineExp)}
                 </dd>
               </div>
               <div className="rounded bg-surface-container-low border border-outline-variant px-gutter-sm py-gutter-sm">
                 <dt className="font-label text-label-md text-on-surface-variant">
-                  Peak RAM
+                  Layers / Sched
                 </dt>
                 <dd className="font-mono text-mono-md text-on-surface tabular-nums">
-                  2.8 GB
+                  {String(baselineExp?.parameters?.layers ?? 4)}L ·{" "}
+                  {String(baselineExp?.parameters?.lr_schedule ?? "fixed")}
                 </dd>
               </div>
               <div className="rounded bg-surface-container-low border border-outline-variant px-gutter-sm py-gutter-sm">
                 <dt className="font-label text-label-md text-on-surface-variant">
-                  Epochs
+                  LR / Batch
                 </dt>
                 <dd className="font-mono text-mono-md text-on-surface tabular-nums">
-                  5 / 5
+                  {String(baselineExp?.parameters?.lr ?? 0.005)} /{" "}
+                  {String(baselineExp?.parameters?.batch_size ?? 500)}
                 </dd>
               </div>
             </dl>
@@ -303,10 +429,10 @@ export function WhatIfComparisonView({
 
           <footer className="pt-gutter-sm border-t border-outline-variant flex items-center justify-between">
             <span className="font-mono text-mono-sm text-on-surface-variant">
-              {codeNode?.title ?? "train_small.py"} · commit 8f3a1c
+              branch {baselineExp?.branch_name ?? "baseline"}
             </span>
             <span className="font-label text-label-md text-on-surface-variant">
-              CPU 4 threads
+              CPU
             </span>
           </footer>
         </article>
@@ -315,17 +441,27 @@ export function WhatIfComparisonView({
         <article className="col-span-12 xl:col-span-4 h-full rounded-md bg-surface-container border border-success/60 glow-active-branch p-gutter-md flex flex-col justify-between gap-gutter-md">
           <div className="flex flex-col gap-gutter-md">
             <header className="flex items-start justify-between gap-gutter-sm">
-              <div className="flex flex-col gap-gutter-xs">
+              <div className="flex flex-col gap-gutter-xs min-w-0">
                 <span className="font-label text-label-md text-success">
-                  What-If Branch · Run #3
+                  What-If Branch · Run #{activeWhatIf?.run_number ?? "—"}
                 </span>
-                <h2 className="font-headline text-headline-md text-on-surface">
-                  {layers} layers · {schedule === "cosine" ? "Cosine LR" : "Fixed LR"}
+                <h2 className="font-headline text-headline-md text-on-surface truncate">
+                  {activeWhatIf?.name ?? "No What-If run yet"}
                 </h2>
               </div>
-              <span className="inline-flex items-center px-gutter-sm py-0.5 rounded-full bg-success-container text-on-success-container border border-success/40">
+              <span
+                className={`inline-flex items-center px-gutter-sm py-0.5 rounded-full border shrink-0 ${
+                  activeWhatIf?.status === "running"
+                    ? "bg-primary-container text-on-primary-container border-primary/40"
+                    : activeWhatIf?.is_projected
+                      ? "bg-warning-container text-on-warning-container border-warning/40"
+                      : "bg-success-container text-on-success-container border-success/40"
+                }`}
+              >
                 <span className="font-label text-label-md">
-                  {launchedRun ? "Queued" : "Projected"}
+                  {activeWhatIf?.is_projected
+                    ? "Projected"
+                    : activeWhatIf?.status ?? "pending"}
                 </span>
               </span>
             </header>
@@ -333,53 +469,63 @@ export function WhatIfComparisonView({
             <div className="rounded bg-surface-container-low border border-success/40 p-gutter-md flex items-baseline justify-between">
               <div className="flex flex-col gap-gutter-xs">
                 <span className="font-label text-label-md text-on-surface-variant">
-                  Projected BLEU
+                  {activeWhatIf?.is_projected ? "Projected BLEU" : "Measured BLEU"}
                 </span>
                 <div className="flex items-center gap-gutter-sm">
                   <p className="font-display text-display-lg text-on-surface tabular-nums">
-                    {projectedBleu}
+                    {activeWhatIf?.status === "running"
+                      ? "..."
+                      : newBleu || "—"}
                   </p>
-                  <span className="font-label text-label-lg text-success tabular-nums">
-                    +{deltaBleu}
-                  </span>
+                  {newBleu > 0 && (
+                    <span
+                      className={`font-label text-label-lg tabular-nums ${
+                        bleuDelta >= 0 ? "text-success" : "text-error"
+                      }`}
+                    >
+                      {bleuDelta >= 0 ? `+${bleuDelta}` : bleuDelta}
+                    </span>
+                  )}
                 </div>
               </div>
               <span className="font-label text-label-md text-success tabular-nums">
-                {projectedPct}% of paper ({paperBleu})
+                {newPct}% of paper ({basePaperBleu})
               </span>
             </div>
 
             <dl className="grid grid-cols-2 gap-gutter-sm">
               <div className="rounded bg-surface-container-low border border-outline-variant px-gutter-sm py-gutter-sm">
                 <dt className="font-label text-label-md text-on-surface-variant">
-                  Est. wall-clock
+                  Loss
                 </dt>
                 <dd className="font-mono text-mono-md text-on-surface tabular-nums">
-                  {estMinutes} min (+{estMinutes - 38}m)
+                  {newLoss ? newLoss.toFixed(4) : "—"}
                 </dd>
               </div>
               <div className="rounded bg-surface-container-low border border-outline-variant px-gutter-sm py-gutter-sm">
                 <dt className="font-label text-label-md text-on-surface-variant">
-                  Parameters
+                  Duration
                 </dt>
                 <dd className="font-mono text-mono-md text-on-surface tabular-nums">
-                  {estParams}
+                  {formatDuration(activeWhatIf)}
                 </dd>
               </div>
               <div className="rounded bg-surface-container-low border border-outline-variant px-gutter-sm py-gutter-sm">
                 <dt className="font-label text-label-md text-on-surface-variant">
-                  Est. peak RAM
+                  Layers / Sched
                 </dt>
                 <dd className="font-mono text-mono-md text-on-surface tabular-nums">
-                  {estRam}
+                  {String(activeWhatIf?.parameters?.layers ?? 6)}L ·{" "}
+                  {String(activeWhatIf?.parameters?.lr_schedule ?? "cosine")}
                 </dd>
               </div>
               <div className="rounded bg-surface-container-low border border-outline-variant px-gutter-sm py-gutter-sm">
                 <dt className="font-label text-label-md text-on-surface-variant">
-                  Warmup steps
+                  LR / Batch
                 </dt>
                 <dd className="font-mono text-mono-md text-on-surface tabular-nums">
-                  {warmupSteps}
+                  {String(activeWhatIf?.parameters?.lr ?? 0.005)} /{" "}
+                  {String(activeWhatIf?.parameters?.batch_size ?? 500)}
                 </dd>
               </div>
             </dl>
@@ -387,17 +533,19 @@ export function WhatIfComparisonView({
 
           <footer className="pt-gutter-sm border-t border-outline-variant flex items-center justify-between gap-gutter-sm">
             <span className="font-mono text-mono-sm text-on-surface-variant truncate">
-              branch {layers}L-{schedule === "cosine" ? "cos" : "fix"}
+              branch {activeWhatIf?.branch_name ?? "—"}
             </span>
             <span className="font-label text-label-md text-success tabular-nums shrink-0">
-              89% confidence
+              {activeWhatIf?.parent_experiment_id
+                ? `linked to #${baselineExp?.run_number ?? 2}`
+                : "preview"}
             </span>
           </footer>
         </article>
 
-        {/* Explanation Card */}
+        {/* Why It Differs Card (LLM generated) + Metric Bars */}
         <article className="col-span-12 xl:col-span-4 h-full rounded-md bg-surface-container border border-outline-variant p-gutter-md flex flex-col justify-between gap-gutter-md">
-          <div className="flex flex-col gap-gutter-md">
+          <div className="flex flex-col gap-gutter-sm">
             <header className="flex items-center justify-between gap-gutter-sm">
               <div className="flex items-center gap-gutter-sm">
                 <span
@@ -407,56 +555,101 @@ export function WhatIfComparisonView({
                   psychology
                 </span>
                 <h2 className="font-headline text-headline-md text-on-surface">
-                  Why {layers} layers wins
+                  Why it differs
                 </h2>
               </div>
-              <span className="font-label text-label-md text-on-surface-variant">
-                Reader + Runner
-              </span>
+              <div className="flex items-center gap-1.5">
+                {activeWhatIf?.explanation_simulated && (
+                  <span className="px-1.5 py-0.5 rounded-full bg-warning-container text-on-warning-container border border-warning/40 text-[10px] font-label">
+                    simulated
+                  </span>
+                )}
+                <span className="font-label text-label-md text-on-surface-variant">
+                  LLM analysis
+                </span>
+              </div>
             </header>
 
             <p className="font-body text-body-md text-on-surface">
-              Adding encoder-decoder depth resolves the long-clause attention
-              bottleneck observed in Run #2 validation translations, while{" "}
-              {schedule} scheduling stabilizes late-epoch updates.
+              {activeWhatIf?.explanation ??
+                "Run a What-If branch above to compare real CPU reproduction metrics against the baseline."}
             </p>
+          </div>
 
-            <ul className="flex flex-col gap-gutter-sm">
-              <li className="rounded bg-surface-container-low border border-outline-variant p-gutter-sm flex items-center gap-gutter-sm">
-                <span className="w-2 h-2 rounded-full bg-success shrink-0" />
-                <div>
-                  <p className="font-title text-title-sm text-on-surface">
-                    Compositional depth (+{layerDelta} BLEU)
-                  </p>
-                  <p className="font-body text-body-sm text-on-surface-variant">
-                    Captures nested German-English clauses above 22 tokens.
-                  </p>
+          {/* Metric Comparison Bars (BLEU, Loss, Time) */}
+          <div className="flex flex-col gap-2.5 pt-2 border-t border-outline-variant">
+            {/* BLEU Bar */}
+            <div className="flex flex-col gap-1">
+              <div className="flex justify-between text-[11px] font-label text-on-surface-variant">
+                <span>BLEU (higher better)</span>
+                <span className="font-mono text-on-surface tabular-nums">
+                  {baseBleu} vs {newBleu || "—"}
+                </span>
+              </div>
+              <div className="flex flex-col gap-1">
+                <div className="h-2 rounded-full bg-surface-container-low overflow-hidden">
+                  <div
+                    className="h-full rounded-full bg-primary transition-all duration-300"
+                    style={{ width: `${Math.round((baseBleu / maxBleu) * 100)}%` }}
+                  />
                 </div>
-              </li>
-              <li className="rounded bg-surface-container-low border border-outline-variant p-gutter-sm flex items-center gap-gutter-sm">
-                <span className="w-2 h-2 rounded-full bg-primary shrink-0" />
-                <div>
-                  <p className="font-title text-title-sm text-on-surface">
-                    Cosine schedule (+{schedDelta} BLEU)
-                  </p>
-                  <p className="font-body text-body-sm text-on-surface-variant">
-                    Smooths gradient norms after epoch 3 on small batches.
-                  </p>
+                <div className="h-2 rounded-full bg-surface-container-low overflow-hidden">
+                  <div
+                    className="h-full rounded-full bg-success transition-all duration-300"
+                    style={{ width: `${Math.round((newBleu / maxBleu) * 100)}%` }}
+                  />
                 </div>
-              </li>
-              <li className="rounded bg-surface-container-low border border-outline-variant p-gutter-sm flex items-center gap-gutter-sm">
-                <span className="w-2 h-2 rounded-full bg-warning shrink-0" />
-                <div>
-                  <p className="font-title text-title-sm text-on-surface">
-                    CPU budget trade-off
-                  </p>
-                  <p className="font-body text-body-sm text-on-surface-variant">
-                    +{Math.round(((estMinutes - 38) / 38) * 100)}% wall-clock
-                    time, safely within 8 GB laptop RAM.
-                  </p>
+              </div>
+            </div>
+
+            {/* Loss Bar */}
+            <div className="flex flex-col gap-1">
+              <div className="flex justify-between text-[11px] font-label text-on-surface-variant">
+                <span>Loss (lower better)</span>
+                <span className="font-mono text-on-surface tabular-nums">
+                  {baseLoss ? baseLoss.toFixed(3) : "—"} vs{" "}
+                  {newLoss ? newLoss.toFixed(3) : "—"}
+                </span>
+              </div>
+              <div className="flex flex-col gap-1">
+                <div className="h-2 rounded-full bg-surface-container-low overflow-hidden">
+                  <div
+                    className="h-full rounded-full bg-primary/80 transition-all duration-300"
+                    style={{ width: `${Math.round((baseLoss / maxLoss) * 100)}%` }}
+                  />
                 </div>
-              </li>
-            </ul>
+                <div className="h-2 rounded-full bg-surface-container-low overflow-hidden">
+                  <div
+                    className="h-full rounded-full bg-warning transition-all duration-300"
+                    style={{ width: `${Math.round((newLoss / maxLoss) * 100)}%` }}
+                  />
+                </div>
+              </div>
+            </div>
+
+            {/* Time Bar */}
+            <div className="flex flex-col gap-1">
+              <div className="flex justify-between text-[11px] font-label text-on-surface-variant">
+                <span>Time</span>
+                <span className="font-mono text-on-surface tabular-nums">
+                  {formatDuration(baselineExp)} vs {formatDuration(activeWhatIf)}
+                </span>
+              </div>
+              <div className="flex flex-col gap-1">
+                <div className="h-2 rounded-full bg-surface-container-low overflow-hidden">
+                  <div
+                    className="h-full rounded-full bg-primary/70 transition-all duration-300"
+                    style={{ width: `${Math.round((baseSec / maxSec) * 100)}%` }}
+                  />
+                </div>
+                <div className="h-2 rounded-full bg-surface-container-low overflow-hidden">
+                  <div
+                    className="h-full rounded-full bg-secondary transition-all duration-300"
+                    style={{ width: `${Math.round((newSec / maxSec) * 100)}%` }}
+                  />
+                </div>
+              </div>
+            </div>
           </div>
         </article>
       </section>
@@ -526,7 +719,7 @@ export function WhatIfComparisonView({
           </div>
         </div>
 
-        {/* Controller Log */}
+        {/* Controller Log (real agent_actions) */}
         <div className="col-span-12 xl:col-span-4 flex flex-col gap-gutter-sm">
           <div className="flex items-center justify-between">
             <h2 className="font-title text-title-md text-on-surface">
@@ -538,36 +731,42 @@ export function WhatIfComparisonView({
           </div>
 
           <div className="flex-1 rounded-md bg-surface-container-low border border-outline-variant p-gutter-md flex flex-col justify-between gap-gutter-sm">
-            <ul className="flex flex-col gap-gutter-sm">
-              {logEvents.map((evt, idx) => {
-                const timeStr =
-                  typeof evt.payload?.time === "string" ? evt.payload.time : "12:00";
-                const chip = getStatusChip(evt.event_type);
-                const isLast = idx === logEvents.length - 1;
-                return (
-                  <li
-                    key={evt.id}
-                    className={`flex items-start justify-between gap-gutter-sm ${
-                      isLast ? "" : "pb-gutter-sm border-b border-outline-variant"
-                    }`}
-                  >
-                    <div className="flex items-start gap-gutter-sm">
-                      <span className="font-mono text-mono-sm text-on-surface-variant tabular-nums pt-0.5">
-                        {timeStr}
-                      </span>
-                      <p className="font-body text-body-sm text-on-surface">
-                        {evt.actor}: {evt.summary}
-                      </p>
-                    </div>
-                    <span
-                      className={`inline-flex items-center px-gutter-sm py-0.5 rounded-full border shrink-0 ${chip.classes}`}
+            {agentActions.length === 0 ? (
+              <p className="font-body text-body-sm text-on-surface-variant">
+                No controller actions logged yet.
+              </p>
+            ) : (
+              <ul className="flex flex-col gap-gutter-sm">
+                {agentActions.slice(0, 4).map((act, idx, arr) => {
+                  const chip = getActionChip(act.status);
+                  const isLast = idx === arr.length - 1;
+                  return (
+                    <li
+                      key={act.id}
+                      className={`flex items-start justify-between gap-gutter-sm ${
+                        isLast ? "" : "pb-gutter-sm border-b border-outline-variant"
+                      }`}
                     >
-                      <span className="font-label text-label-md">{chip.label}</span>
-                    </span>
-                  </li>
-                );
-              })}
-            </ul>
+                      <div className="flex items-start gap-gutter-sm min-w-0">
+                        <span className="font-mono text-mono-sm text-on-surface-variant tabular-nums pt-0.5 shrink-0">
+                          {formatActionTime(act.created_at)}
+                        </span>
+                        <p className="font-body text-body-sm text-on-surface">
+                          {act.agent_name ?? "Agent"}: {act.command_or_detail}
+                        </p>
+                      </div>
+                      <span
+                        className={`inline-flex items-center px-gutter-sm py-0.5 rounded-full border shrink-0 ${chip.classes}`}
+                      >
+                        <span className="font-label text-label-md">
+                          {chip.label}
+                        </span>
+                      </span>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
           </div>
         </div>
 

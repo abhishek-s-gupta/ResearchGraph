@@ -8,6 +8,7 @@ from app.routers import (
     agents,
     approvals,
     edges,
+    experiments,
     groups,
     nodes,
     notes,
@@ -53,6 +54,7 @@ app.include_router(notes.router)
 app.include_router(search.router)
 app.include_router(agents.router)
 app.include_router(approvals.router)
+app.include_router(experiments.router)
 app.include_router(ws.router)
 
 

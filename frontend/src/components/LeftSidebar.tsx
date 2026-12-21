@@ -1,5 +1,5 @@
 import { useState } from "react";
-import type { FailureMemoryRecord, Workspace } from "../types";
+import type { ExperimentRecord, FailureMemoryRecord, Workspace } from "../types";
 
 interface LeftSidebarProps {
   workspaces: Workspace[];
@@ -9,6 +9,7 @@ interface LeftSidebarProps {
   activeTag: string | null;
   onToggleTag: (tag: string) => void;
   failureMemory: FailureMemoryRecord[];
+  experiments: ExperimentRecord[];
   availableTags: string[];
   saveStatus: "saved" | "saving";
   readOnly?: boolean;
@@ -41,6 +42,7 @@ export function LeftSidebar({
   activeTag,
   onToggleTag,
   failureMemory,
+  experiments,
   availableTags,
   saveStatus,
   readOnly = false,
@@ -49,8 +51,14 @@ export function LeftSidebar({
   const [newWsName, setNewWsName] = useState("");
   const [newWsDesc, setNewWsDesc] = useState("");
 
-  const failuresRecorded = failureMemory.length;
+  const failedRunsCount = experiments.filter((e) => e.status === "failed").length;
+  const failuresRecorded = Math.max(failureMemory.length, failedRunsCount);
   const fixesReused = failureMemory.reduce((acc, item) => acc + item.reuse_count, 0);
+  const completedRuns = experiments.filter((e) => e.status === "completed");
+  const latestBleu =
+    typeof completedRuns[0]?.metrics?.bleu === "number"
+      ? (completedRuns[0].metrics.bleu as number)
+      : null;
 
   const handleSubmitWs = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -214,9 +222,12 @@ export function LeftSidebar({
         <p className="font-body text-body-sm text-on-surface-variant tabular-nums">
           {fixesReused} fixes reused
         </p>
+        <p className="font-body text-body-sm text-on-surface-variant tabular-nums">
+          {experiments.length} experiment runs
+        </p>
         <div className="pt-gutter-xs border-t border-outline-variant mt-gutter-xs">
           <p className="font-label text-label-md text-on-surface-variant">
-            Next best experiment:
+            {latestBleu !== null ? `Latest BLEU: ${latestBleu}` : "Next best experiment:"}
           </p>
           <p className="font-label text-label-lg text-success">
             Try 6 layers vs 4

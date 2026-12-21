@@ -387,23 +387,14 @@ def seed_demo_data(db: Session) -> None:
     )
     db.add_all([action_pip, approval_pip])
 
-    # Failure memory entries (3 failures recorded, 3 fixes reused)
-    fm1 = FailureMemory(
-        id="fm-sacrebleu",
-        workspace_id=ws_transformer.id,
-        error_signature="ModuleNotFoundError: sacrebleu",
-        root_cause="Missing evaluation dependency in fresh venv",
-        saved_fix="Pin sacrebleu==2.4.0",
-        reuse_count=1,
-        source_node_id=n_failure.id,
-        fix_node_id=n_fix.id,
-    )
+    # Seeded failure memory entries (sacrebleu is learned dynamically during the experiment loop)
     fm2 = FailureMemory(
         id="fm-cuda-oom",
         workspace_id=ws_transformer.id,
         error_signature="RuntimeError: CUDA OOM",
         root_cause="GPU unavailable on laptop CPU profile",
         saved_fix="Force CPU 4-thread fallback",
+        result_summary="Stable 4-thread CPU execution",
         reuse_count=1,
     )
     fm3 = FailureMemory(
@@ -412,9 +403,10 @@ def seed_demo_data(db: Session) -> None:
         error_signature="UnicodeDecodeError: multi30k",
         root_cause="Windows cp1252 default encoding on corpus stream",
         saved_fix="Enforce UTF-8 stream reader",
+        result_summary="Clean corpus ingestion",
         reuse_count=1,
     )
-    db.add_all([fm1, fm2, fm3])
+    db.add_all([fm2, fm3])
 
     # Baseline experiment + projected next best
     exp_baseline = Experiment(
@@ -427,9 +419,10 @@ def seed_demo_data(db: Session) -> None:
         is_baseline=True,
         is_projected=False,
         status="completed",
-        parameters={"layers": 4, "lr_schedule": "fixed", "threads": 4},
-        metrics={"bleu": 21.3, "paper_bleu": 27.3, "reproduced_pct": 78},
+        parameters={"layers": 4, "epochs": 5, "lr": 0.005, "batch_size": 500, "lr_schedule": "fixed", "threads": 4},
+        metrics={"bleu": 21.3, "loss": 0.892, "paper_bleu": 27.3, "reproduced_pct": 78},
         wall_clock_minutes=38.0,
+        duration_seconds=2280.0,
         peak_ram_gb=2.8,
         confidence=1.0,
         explanation="Verified 4-layer baseline on Multi30k 5k subset.",

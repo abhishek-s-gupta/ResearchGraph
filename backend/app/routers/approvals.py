@@ -1,10 +1,12 @@
+import asyncio
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
 
 from app.database import get_db
-from app.models import Agent, AgentAction, PendingApproval, Workspace
+from app.experiments import apply_package_fix, execute_reproduction_run
+from app.models import Agent, AgentAction, Experiment, PendingApproval, Workspace
 from app.routers.ws import manager
 from app.schemas import (
     AgentActionRead,
@@ -146,18 +148,43 @@ async def decide_approval(
     now = datetime.now(timezone.utc)
     approval.decided_at = now
 
+    rerun_experiment_id: str | None = None
     if payload.decision == "approve":
         approval.status = "approved"
-        approval.execution_output = f"Approved and executed: {approval.command}"
+        fix_output = apply_package_fix(approval.command)
+        approval.execution_output = fix_output
         agent.status = "idle"
         agent.current_task = "Idle"
         agent.score = min(100, agent.score + 2)
         history = list(agent.score_history or [])
         history.append(agent.score)
         agent.score_history = history[-12:]
-        action_detail = f"Approved & executed: {approval.command}"
-        action_reason = approval.reason or "User approved gated action"
+        action_detail = f"Approved & applied: {approval.command}"
+        action_reason = f"{fix_output}"
         action_status = "completed"
+
+        if approval.experiment_id:
+            failed_exp = db.get(Experiment, approval.experiment_id)
+            params = failed_exp.parameters if failed_exp else {}
+            rerun_experiment_id = approval.experiment_id
+            asyncio.create_task(
+                execute_reproduction_run(
+                    workspace_id=approval.workspace_id,
+                    layers=int(params.get("layers", 4)),
+                    epochs=int(params.get("epochs", 5)),
+                    samples=int(params.get("samples", 5000)),
+                    lr=float(params.get("lr", 0.005)),
+                    batch_size=int(params.get("batch_size", 500)),
+                    lr_schedule=str(params.get("lr_schedule", "fixed")),
+                    force_failure=bool(params.get("force_failure", False)),
+                    fix_applied=True,
+                    pending_fix_text=approval.command,
+                    failure_node_id=approval.failure_node_id,
+                    parent_experiment_id=failed_exp.parent_experiment_id if failed_exp else None,
+                    what_if_prompt=failed_exp.what_if_prompt if failed_exp else None,
+                    branch_name=failed_exp.branch_name if failed_exp else None,
+                )
+            )
     elif payload.decision == "reject":
         approval.status = "rejected"
         agent.status = "idle"
@@ -226,4 +253,5 @@ async def decide_approval(
         approval=PendingApprovalRead.model_validate(approval),
         agent=AgentRead.model_validate(agent),
         action=AgentActionRead.model_validate(action),
+        rerun_experiment_id=rerun_experiment_id,
     )

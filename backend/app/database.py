@@ -64,6 +64,46 @@ def init_db() -> None:
                 text("ALTER TABLE agent_actions ADD COLUMN simulated BOOLEAN NOT NULL DEFAULT 0")
             )
             conn.commit()
+        exp_cols = [
+            row[1] for row in conn.execute(text("PRAGMA table_info(experiments)")).fetchall()
+        ]
+        if "logs" not in exp_cols:
+            conn.execute(text("ALTER TABLE experiments ADD COLUMN logs TEXT"))
+            conn.commit()
+        if "duration_seconds" not in exp_cols:
+            conn.execute(text("ALTER TABLE experiments ADD COLUMN duration_seconds FLOAT"))
+            conn.commit()
+        if "parent_experiment_id" not in exp_cols:
+            conn.execute(text("ALTER TABLE experiments ADD COLUMN parent_experiment_id VARCHAR(36)"))
+            conn.commit()
+        if "what_if_prompt" not in exp_cols:
+            conn.execute(text("ALTER TABLE experiments ADD COLUMN what_if_prompt TEXT"))
+            conn.commit()
+        if "explanation_simulated" not in exp_cols:
+            conn.execute(
+                text(
+                    "ALTER TABLE experiments ADD COLUMN explanation_simulated BOOLEAN NOT NULL DEFAULT 0"
+                )
+            )
+            conn.commit()
+        fm_cols = [
+            row[1] for row in conn.execute(text("PRAGMA table_info(failure_memory)")).fetchall()
+        ]
+        if "result_summary" not in fm_cols:
+            conn.execute(text("ALTER TABLE failure_memory ADD COLUMN result_summary TEXT"))
+            conn.commit()
+        if "result_node_id" not in fm_cols:
+            conn.execute(text("ALTER TABLE failure_memory ADD COLUMN result_node_id VARCHAR(36)"))
+            conn.commit()
+        pa_cols = [
+            row[1] for row in conn.execute(text("PRAGMA table_info(pending_approvals)")).fetchall()
+        ]
+        if "experiment_id" not in pa_cols:
+            conn.execute(text("ALTER TABLE pending_approvals ADD COLUMN experiment_id VARCHAR(36)"))
+            conn.commit()
+        if "failure_node_id" not in pa_cols:
+            conn.execute(text("ALTER TABLE pending_approvals ADD COLUMN failure_node_id VARCHAR(36)"))
+            conn.commit()
         existing_approvals = conn.execute(text("SELECT COUNT(*) FROM pending_approvals")).scalar()
         if existing_approvals == 0:
             pending_row = conn.execute(

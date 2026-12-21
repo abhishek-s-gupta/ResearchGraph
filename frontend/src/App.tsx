@@ -14,6 +14,8 @@ import type {
   AgentActionRecord,
   AgentRecord,
   EdgeRecord,
+  ExperimentRecord,
+  FailureMemoryRecord,
   GroupRecord,
   NodeRecord,
   PendingApprovalRecord,
@@ -141,10 +143,14 @@ export default function App() {
           agent?: AgentRecord;
           action?: AgentActionRecord;
           node?: NodeRecord;
+          nodes?: NodeRecord[];
           group?: GroupRecord | null;
           suggested_edges?: EdgeRecord[];
           edge?: EdgeRecord;
+          edges?: EdgeRecord[];
           approval?: PendingApprovalRecord;
+          experiment?: ExperimentRecord | null;
+          failure_memory?: FailureMemoryRecord | null;
         };
 
         setOverview((prev) => {
@@ -170,6 +176,13 @@ export default function App() {
               ? prev.nodes.map((n) => (n.id === nd.id ? nd : n))
               : [...prev.nodes, nd];
           }
+          if (Array.isArray(msg.nodes) && msg.nodes.length > 0) {
+            for (const nd of msg.nodes) {
+              nextNodes = nextNodes.some((n) => n.id === nd.id)
+                ? nextNodes.map((n) => (n.id === nd.id ? nd : n))
+                : [...nextNodes, nd];
+            }
+          }
 
           let nextGroups = prev.groups;
           if (msg.group) {
@@ -185,6 +198,13 @@ export default function App() {
             nextEdges = prev.edges.some((e) => e.id === ed.id)
               ? prev.edges.map((e) => (e.id === ed.id ? ed : e))
               : [...prev.edges, ed];
+          }
+          if (Array.isArray(msg.edges) && msg.edges.length > 0) {
+            for (const ed of msg.edges) {
+              nextEdges = nextEdges.some((e) => e.id === ed.id)
+                ? nextEdges.map((e) => (e.id === ed.id ? ed : e))
+                : [...nextEdges, ed];
+            }
           }
           if (Array.isArray(msg.suggested_edges) && msg.suggested_edges.length > 0) {
             const existingIds = new Set(nextEdges.map((e) => e.id));
@@ -202,6 +222,22 @@ export default function App() {
               : [ap, ...prev.pending_approvals];
           }
 
+          let nextExperiments = prev.experiments;
+          if (msg.experiment) {
+            const ex = msg.experiment;
+            nextExperiments = prev.experiments.some((e) => e.id === ex.id)
+              ? prev.experiments.map((e) => (e.id === ex.id ? ex : e))
+              : [ex, ...prev.experiments];
+          }
+
+          let nextFailureMemory = prev.failure_memory;
+          if (msg.failure_memory) {
+            const fm = msg.failure_memory;
+            nextFailureMemory = prev.failure_memory.some((m) => m.id === fm.id)
+              ? prev.failure_memory.map((m) => (m.id === fm.id ? fm : m))
+              : [fm, ...prev.failure_memory];
+          }
+
           return {
             ...prev,
             agents: nextAgents,
@@ -210,6 +246,8 @@ export default function App() {
             groups: nextGroups,
             edges: nextEdges,
             pending_approvals: nextApprovals,
+            experiments: nextExperiments,
+            failure_memory: nextFailureMemory,
           };
         });
       } catch {
@@ -362,6 +400,7 @@ export default function App() {
           activeTag={activeTag}
           onToggleTag={handleToggleTag}
           failureMemory={overview?.failure_memory ?? []}
+          experiments={overview?.experiments ?? []}
           availableTags={availableTags}
           saveStatus={saveStatus}
           readOnly={isReadOnly}
@@ -418,11 +457,14 @@ export default function App() {
             />
           ) : (
             <WhatIfComparisonView
-              nodes={overview.nodes}
+              workspaceId={overview.workspace.id}
+              experiments={overview.experiments}
               failureMemory={overview.failure_memory}
-              timelineEvents={overview.timeline_events}
+              agentActions={overview.agent_actions}
               agents={overview.agents}
+              agentsPaused={overview.workspace.agents_paused}
               readOnly={isReadOnly}
+              onSwitchToGraph={() => handleViewChange("Graph")}
             />
           )}
         </main>
@@ -438,6 +480,7 @@ export default function App() {
             agents={overview.agents}
             pendingApprovals={overview.pending_approvals}
             agentActions={overview.agent_actions}
+            failureMemory={overview.failure_memory}
             agentsPaused={overview.workspace.agents_paused}
             readOnly={isReadOnly}
             onTogglePauseAgents={handleTogglePauseAgents}

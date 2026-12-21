@@ -214,6 +214,8 @@ class PendingApprovalRead(BaseModel):
     status: str
     redirect_instruction: str | None
     execution_output: str | None
+    experiment_id: str | None = None
+    failure_node_id: str | None = None
     created_at: datetime
     decided_at: datetime | None
 
@@ -235,6 +237,7 @@ class ApprovalDecisionResponse(BaseModel):
     approval: PendingApprovalRead
     agent: AgentRead
     action: AgentActionRead
+    rerun_experiment_id: str | None = None
 
 
 class FailureMemoryRead(BaseModel):
@@ -245,11 +248,62 @@ class FailureMemoryRead(BaseModel):
     error_signature: str
     root_cause: str | None
     saved_fix: str
+    result_summary: str | None = None
     reuse_count: int
     source_node_id: str | None
     fix_node_id: str | None
+    result_node_id: str | None = None
     last_used_at: datetime | None
     created_at: datetime
+
+
+class ExperimentRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    workspace_id: str
+    node_id: str | None
+    parent_experiment_id: str | None = None
+    what_if_prompt: str | None = None
+    name: str
+    run_number: int
+    branch_name: str | None
+    is_baseline: bool
+    is_projected: bool
+    status: str
+    parameters: dict[str, Any]
+    metrics: dict[str, Any]
+    wall_clock_minutes: float | None
+    duration_seconds: float | None = None
+    peak_ram_gb: float | None
+    confidence: float | None
+    explanation: str | None
+    explanation_simulated: bool = False
+    logs: str | None = None
+    created_at: datetime
+
+
+class RunExperimentRequest(BaseModel):
+    workspace_id: str
+    layers: int = Field(default=4, ge=2, le=12)
+    epochs: int = Field(default=5, ge=1, le=20)
+    samples: int = Field(default=5000, ge=500, le=20000)
+    force_failure: bool | None = None
+
+
+class WhatIfRunRequest(BaseModel):
+    workspace_id: str
+    prompt: str = Field(..., min_length=1, max_length=500)
+    baseline_experiment_id: str | None = None
+
+
+class WhatIfRunStartResponse(BaseModel):
+    status: str
+    workspace_id: str
+    parsed_parameters: dict[str, Any]
+    parser_simulated: bool
+    requires_approval: bool = False
+    approval_id: str | None = None
 
 
 class TimelineEventRead(BaseModel):
@@ -316,5 +370,6 @@ class WorkspaceOverview(BaseModel):
     agents: list[AgentRead]
     agent_actions: list[AgentActionRead]
     pending_approvals: list[PendingApprovalRead]
+    experiments: list[ExperimentRead] = Field(default_factory=list)
     failure_memory: list[FailureMemoryRead]
     timeline_events: list[TimelineEventRead]

@@ -1,6 +1,7 @@
 import type {
   AgentActionRecord,
   AgentRecord,
+  FailureMemoryRecord,
   GroupRecord,
   NodeRecord,
   NoteRecord,
@@ -19,6 +20,7 @@ interface RightPanelProps {
   agents: AgentRecord[];
   pendingApprovals: PendingApprovalRecord[];
   agentActions: AgentActionRecord[];
+  failureMemory: FailureMemoryRecord[];
   agentsPaused: boolean;
   readOnly?: boolean;
   onTogglePauseAgents: () => Promise<void>;
@@ -36,6 +38,7 @@ export function RightPanel({
   agents,
   pendingApprovals,
   agentActions,
+  failureMemory,
   agentsPaused,
   readOnly = false,
   onTogglePauseAgents,
@@ -51,6 +54,7 @@ export function RightPanel({
         agents={agents}
         pendingApprovals={pendingApprovals}
         agentActions={agentActions}
+        failureMemory={failureMemory}
         agentsPaused={agentsPaused}
         readOnly={readOnly}
         onTogglePauseAgents={onTogglePauseAgents}
@@ -104,6 +108,7 @@ export function RightPanel({
             agents={agents}
             pendingApprovals={pendingApprovals}
             agentActions={agentActions}
+            failureMemory={failureMemory}
             agentsPaused={agentsPaused}
             readOnly={readOnly}
             onTogglePauseAgents={onTogglePauseAgents}

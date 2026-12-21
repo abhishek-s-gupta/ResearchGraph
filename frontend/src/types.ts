@@ -170,11 +170,46 @@ export interface FailureMemoryRecord {
   error_signature: string;
   root_cause: string | null;
   saved_fix: string;
+  result_summary?: string | null;
   reuse_count: number;
   source_node_id: string | null;
   fix_node_id: string | null;
+  result_node_id?: string | null;
   last_used_at: string | null;
   created_at: string;
+}
+
+export interface ExperimentRecord {
+  id: string;
+  workspace_id: string;
+  node_id: string | null;
+  parent_experiment_id?: string | null;
+  what_if_prompt?: string | null;
+  name: string;
+  run_number: number;
+  branch_name: string | null;
+  is_baseline: boolean;
+  is_projected: boolean;
+  status: string;
+  parameters: Record<string, unknown>;
+  metrics: Record<string, unknown>;
+  wall_clock_minutes: number | null;
+  duration_seconds?: number | null;
+  peak_ram_gb: number | null;
+  confidence: number | null;
+  explanation: string | null;
+  explanation_simulated?: boolean;
+  logs?: string | null;
+  created_at: string;
+}
+
+export interface WhatIfRunStartResponse {
+  status: string;
+  workspace_id: string;
+  parsed_parameters: Record<string, unknown>;
+  parser_simulated: boolean;
+  requires_approval: boolean;
+  approval_id?: string | null;
 }
 
 export interface TimelineEventRecord {
@@ -200,6 +235,7 @@ export interface WorkspaceOverview {
   agents: AgentRecord[];
   agent_actions: AgentActionRecord[];
   pending_approvals: PendingApprovalRecord[];
+  experiments: ExperimentRecord[];
   failure_memory: FailureMemoryRecord[];
   timeline_events: TimelineEventRecord[];
 }

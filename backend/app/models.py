@@ -248,6 +248,8 @@ class PendingApproval(Base):
     status: Mapped[str] = mapped_column(
         String(32), default="pending"
     )  # pending | approved | rejected | redirected
+    experiment_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    failure_node_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
     redirect_instruction: Mapped[str | None] = mapped_column(Text, nullable=True)
     execution_output: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
@@ -266,6 +268,8 @@ class Experiment(Base):
     node_id: Mapped[str | None] = mapped_column(
         String(36), ForeignKey("nodes.id", ondelete="SET NULL"), nullable=True, index=True
     )
+    parent_experiment_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    what_if_prompt: Mapped[str | None] = mapped_column(Text, nullable=True)
     name: Mapped[str] = mapped_column(String(200), nullable=False)
     run_number: Mapped[int] = mapped_column(Integer, default=1)
     branch_name: Mapped[str | None] = mapped_column(String(120), nullable=True)
@@ -277,9 +281,12 @@ class Experiment(Base):
     parameters: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
     metrics: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
     wall_clock_minutes: Mapped[float | None] = mapped_column(Float, nullable=True)
+    duration_seconds: Mapped[float | None] = mapped_column(Float, nullable=True)
     peak_ram_gb: Mapped[float | None] = mapped_column(Float, nullable=True)
     confidence: Mapped[float | None] = mapped_column(Float, nullable=True)
     explanation: Mapped[str | None] = mapped_column(Text, nullable=True)
+    explanation_simulated: Mapped[bool] = mapped_column(Boolean, default=False)
+    logs: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
 
     workspace: Mapped[Workspace] = relationship(back_populates="experiments")
@@ -295,11 +302,15 @@ class FailureMemory(Base):
     error_signature: Mapped[str] = mapped_column(String(255), nullable=False)
     root_cause: Mapped[str | None] = mapped_column(Text, nullable=True)
     saved_fix: Mapped[str] = mapped_column(Text, nullable=False)
+    result_summary: Mapped[str | None] = mapped_column(Text, nullable=True)
     reuse_count: Mapped[int] = mapped_column(Integer, default=0)
     source_node_id: Mapped[str | None] = mapped_column(
         String(36), ForeignKey("nodes.id", ondelete="SET NULL"), nullable=True
     )
     fix_node_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("nodes.id", ondelete="SET NULL"), nullable=True
+    )
+    result_node_id: Mapped[str | None] = mapped_column(
         String(36), ForeignKey("nodes.id", ondelete="SET NULL"), nullable=True
     )
     last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
